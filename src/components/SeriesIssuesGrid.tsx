@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -28,11 +28,15 @@ import { ComicCoverPlaceholder } from "@/components/ComicCoverPlaceholder";
 import { RarityBadge } from "@/components/RarityBadge";
 import { createClient } from "@/lib/supabase/client";
 
-const ISSUES_PER_PAGE = 24;
-
 interface SeriesIssuesGridProps {
   seriesSlug: string;
   issues: IssueItem[];
+  totalCount: number;
+  currentPage: number;
+  totalPages: number;
+  availableYears: number[];
+  initialYear: string;
+  initialSort: "asc" | "desc";
   userStatuses: UserIssueStatusSummary;
   isAuthenticated: boolean;
 }
@@ -40,15 +44,19 @@ interface SeriesIssuesGridProps {
 export function SeriesIssuesGrid({
   seriesSlug,
   issues,
+  totalCount,
+  currentPage,
+  totalPages,
+  availableYears,
+  initialYear,
+  initialSort,
   userStatuses,
   isAuthenticated,
 }: SeriesIssuesGridProps) {
   const router = useRouter();
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
-  const [yearFilter, setYearFilter] = useState<string>("all");
-  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [isPending, startTransition] = useTransition();
 
-  // Bulk checklist mode state
+  // Bulk checklist mode state (preserved across page flips until Save/Exit)
   const [checklistMode, setChecklistMode] = useState(false);
   const [defaultCondition, setDefaultCondition] =
     useState<CollectionCondition>("very_fine");
@@ -72,38 +80,25 @@ export function SeriesIssuesGrid({
     [userStatuses.verifiedIssueIds]
   );
 
-  const availableYears = useMemo(
-    () =>
-      Array.from(new Set(issues.map((i) => i.release_year))).sort(
-        (a, b) => a - b
-      ),
-    [issues]
-  );
+  const navigateSeriesParams = (next: {
+    year?: string;
+    sort?: "asc" | "desc";
+    page?: number;
+  }) => {
+    const year = next.year ?? initialYear;
+    const sort = next.sort ?? initialSort;
+    const page = next.page ?? 1;
 
-  const visibleIssues = useMemo(() => {
-    const filtered =
-      yearFilter === "all"
-        ? issues
-        : issues.filter((i) => String(i.release_year) === yearFilter);
+    const sp = new URLSearchParams();
+    if (year && year !== "all") sp.set("year", year);
+    if (sort === "desc") sp.set("sort", "desc");
+    if (page > 1) sp.set("page", String(page));
 
-    return [...filtered].sort((a, b) =>
-      sortOrder === "asc"
-        ? a.issue_number - b.issue_number
-        : b.issue_number - a.issue_number
-    );
-  }, [issues, sortOrder, yearFilter]);
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(visibleIssues.length / ISSUES_PER_PAGE)
-  );
-  const safePage = Math.min(currentPage, totalPages);
-  const pageStartIndex = (safePage - 1) * ISSUES_PER_PAGE;
-  const paginatedIssues = useMemo(
-    () =>
-      visibleIssues.slice(pageStartIndex, pageStartIndex + ISSUES_PER_PAGE),
-    [visibleIssues, pageStartIndex]
-  );
+    const qs = sp.toString();
+    startTransition(() => {
+      router.push(qs ? `/series/${seriesSlug}?${qs}` : `/series/${seriesSlug}`);
+    });
+  };
 
   const toAdd = useMemo(
     () => Array.from(draftOwned).filter((id) => !initialOwnedSet.has(id)),
@@ -144,10 +139,10 @@ export function SeriesIssuesGrid({
     });
   };
 
-  const selectAllVisible = () => {
+  const selectAllOnCurrentPage = () => {
     setDraftOwned((prev) => {
       const next = new Set(prev);
-      for (const issue of visibleIssues) {
+      for (const issue of issues) {
         next.add(issue.id);
       }
       return next;
@@ -223,11 +218,16 @@ export function SeriesIssuesGrid({
       {/* Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#dfd4c0]">
         <div className="flex items-center gap-3">
-          <p className="text-sm font-bold text-[#1b1917]">
-            Τεύχη της Σειράς{" "}
-            <span className="font-mono-retro text-[#5c554b]">
-              ({visibleIssues.length})
+          <p className="text-sm font-bold text-[#1b1917] flex items-center gap-2">
+            <span>
+              Τεύχη της Σειράς{" "}
+              <span className="font-mono-retro text-[#5c554b]">
+                ({totalCount.toLocaleString("el-GR")})
+              </span>
             </span>
+            {isPending && (
+              <Loader2 className="h-3.5 w-3.5 text-[#c83e2b] animate-spin" />
+            )}
           </p>
 
           {!checklistMode ? (
@@ -256,11 +256,10 @@ export function SeriesIssuesGrid({
             <Calendar className="h-3.5 w-3.5 text-[#5c554b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               aria-label="Φίλτρο έτους σειράς"
-              value={yearFilter}
-              onChange={(e) => {
-                setYearFilter(e.target.value);
-                setCurrentPage(1);
-              }}
+              value={initialYear}
+              onChange={(e) =>
+                navigateSeriesParams({ year: e.target.value, page: 1 })
+              }
               className="rounded-md border border-[#26221d] bg-[#fffdf8] pl-8 pr-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer"
             >
               <option value="all">Όλα τα έτη</option>
@@ -274,15 +273,17 @@ export function SeriesIssuesGrid({
 
           <button
             type="button"
-            onClick={() => {
-              setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
-              setCurrentPage(1);
-            }}
+            onClick={() =>
+              navigateSeriesParams({
+                sort: initialSort === "asc" ? "desc" : "asc",
+                page: 1,
+              })
+            }
             className="inline-flex items-center gap-1.5 rounded-md border border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer"
           >
             <ArrowUpDown className="h-3.5 w-3.5" />
             <span>
-              {sortOrder === "asc" ? "Αύξουσα (#1 →)" : "Φθίνουσα (← #1)"}
+              {initialSort === "asc" ? "Αύξουσα (#1 →)" : "Φθίνουσα (← #1)"}
             </span>
           </button>
         </div>
@@ -315,10 +316,10 @@ export function SeriesIssuesGrid({
 
               <button
                 type="button"
-                onClick={selectAllVisible}
+                onClick={selectAllOnCurrentPage}
                 className="text-xs font-bold text-[#1e4e79] hover:underline cursor-pointer"
               >
-                Επιλογή όλων ({visibleIssues.length})
+                Επιλογή σελίδας ({issues.length})
               </button>
             </div>
           </div>
@@ -361,8 +362,12 @@ export function SeriesIssuesGrid({
       )}
 
       {/* Issues Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-5">
-        {paginatedIssues.map((issue) => {
+      <div
+        className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-5 transition-opacity ${
+          isPending ? "opacity-65" : "opacity-100"
+        }`}
+      >
+        {issues.map((issue) => {
           const isOwned = checklistMode
             ? draftOwned.has(issue.id)
             : initialOwnedSet.has(issue.id);
@@ -493,22 +498,53 @@ export function SeriesIssuesGrid({
         >
           <button
             type="button"
-            disabled={safePage <= 1}
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            disabled={currentPage <= 1 || isPending}
+            onClick={() =>
+              navigateSeriesParams({ page: Math.max(1, currentPage - 1) })
+            }
             className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
           >
             <ChevronLeft className="h-4 w-4" />
             <span>Προηγούμενη</span>
           </button>
 
-          <span className="font-mono-retro text-xs font-bold text-[#5c554b]">
-            Σελίδα {safePage} από {totalPages} ({visibleIssues.length} τεύχη)
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+              .filter(
+                (pageNum) =>
+                  pageNum === 1 ||
+                  pageNum === totalPages ||
+                  Math.abs(pageNum - currentPage) <= 2
+              )
+              .map((pageNum, idx, arr) => (
+                <span key={pageNum} className="inline-flex items-center gap-1.5">
+                  {idx > 0 && pageNum - arr[idx - 1] > 1 && (
+                    <span className="px-1 text-xs text-[#5c554b]">…</span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => navigateSeriesParams({ page: pageNum })}
+                    className={`min-w-[32px] h-8 px-1.5 rounded-md border font-mono-retro text-xs font-bold cursor-pointer transition-colors ${
+                      pageNum === currentPage
+                        ? "bg-[#26221d] text-[#faf6ee] border-[#26221d]"
+                        : "bg-[#fffdf8] text-[#1b1917] border-[#c4b7a3] hover:border-[#26221d]"
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                </span>
+              ))}
+          </div>
 
           <button
             type="button"
-            disabled={safePage >= totalPages}
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            disabled={currentPage >= totalPages || isPending}
+            onClick={() =>
+              navigateSeriesParams({
+                page: Math.min(totalPages, currentPage + 1),
+              })
+            }
             className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
           >
             <span>Επόμενη</span>

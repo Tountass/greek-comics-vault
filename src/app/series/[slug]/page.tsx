@@ -8,7 +8,9 @@ import {
   CalendarRange,
 } from "lucide-react";
 import {
-  fetchSeriesBySlug,
+  fetchCatalogIssuesPage,
+  fetchDistinctIssueYears,
+  fetchSeriesHeaderBySlug,
   fetchUserIssueStatuses,
   getCurrentUserProfile,
 } from "@/lib/supabase/queries";
@@ -18,13 +20,18 @@ export const dynamic = "force-dynamic";
 
 interface SeriesPageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{
+    year?: string;
+    sort?: string;
+    page?: string;
+  }>;
 }
 
 export async function generateMetadata({
   params,
 }: SeriesPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const { series } = await fetchSeriesBySlug(slug);
+  const series = await fetchSeriesHeaderBySlug(slug);
   if (!series) {
     return { title: "Σειρά δεν βρέθηκε" };
   }
@@ -39,17 +46,41 @@ export async function generateMetadata({
   };
 }
 
-export default async function SeriesPage({ params }: SeriesPageProps) {
-  const { slug } = await params;
-  const [{ series, issues }, userStatuses, currentUser] = await Promise.all([
-    fetchSeriesBySlug(slug),
-    fetchUserIssueStatuses(),
-    getCurrentUserProfile(),
-  ]);
+export default async function SeriesPage({
+  params,
+  searchParams,
+}: SeriesPageProps) {
+  const [{ slug }, sp] = await Promise.all([params, searchParams]);
+  const series = await fetchSeriesHeaderBySlug(slug);
 
   if (!series) {
     notFound();
   }
+
+  const selectedYearStr = (sp.year ?? "all").trim() || "all";
+  const parsedYear =
+    selectedYearStr !== "all" && /^\d{4}$/.test(selectedYearStr)
+      ? Number.parseInt(selectedYearStr, 10)
+      : null;
+  const sortOrder: "asc" | "desc" = sp.sort === "desc" ? "desc" : "asc";
+  const parsedPage =
+    sp.page && /^\d+$/.test(sp.page)
+      ? Math.max(1, Number.parseInt(sp.page, 10))
+      : 1;
+
+  const [pageResult, availableYears, userStatuses, currentUser] =
+    await Promise.all([
+      fetchCatalogIssuesPage({
+        seriesId: series.id,
+        page: parsedPage,
+        pageSize: 24,
+        year: parsedYear,
+        sortOrder,
+      }),
+      fetchDistinctIssueYears(series.id),
+      fetchUserIssueStatuses(),
+      getCurrentUserProfile(),
+    ]);
 
   return (
     <div className="space-y-8">
@@ -97,7 +128,10 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
               </span>
               <span className="inline-flex items-center gap-1.5 rounded bg-[#1b1917]/75 px-3 py-1.5 font-mono-retro">
                 <BookOpen className="h-3.5 w-3.5" />
-                {issues.length} τεύχη στη βάση
+                {(series.issueCount ?? pageResult.totalCount).toLocaleString(
+                  "el-GR"
+                )}{" "}
+                τεύχη στη βάση
               </span>
             </div>
           </div>
@@ -113,11 +147,17 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
         </div>
       </section>
 
-      {/* Issues Grid with built-in Checklist mode */}
+      {/* Issues Grid with Server-Side Pagination + Checklist Mode */}
       <section>
         <SeriesIssuesGrid
           seriesSlug={series.slug}
-          issues={issues}
+          issues={pageResult.issues}
+          totalCount={pageResult.totalCount}
+          currentPage={pageResult.page}
+          totalPages={pageResult.totalPages}
+          availableYears={availableYears}
+          initialYear={parsedYear ? String(parsedYear) : "all"}
+          initialSort={sortOrder}
           userStatuses={userStatuses}
           isAuthenticated={Boolean(currentUser)}
         />

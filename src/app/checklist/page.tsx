@@ -3,8 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, CheckSquare } from "lucide-react";
 import {
-  fetchAllIssues,
   fetchAllSeriesWithCounts,
+  fetchCatalogIssuesPage,
   fetchUserIssueStatuses,
   getCurrentUserProfile,
 } from "@/lib/supabase/queries";
@@ -18,17 +18,62 @@ export const metadata: Metadata = {
     "Γρήγορη μαζική προσθήκη τευχών στη συλλογή και στο Wishlist σου με ένα κλικ.",
 };
 
-export default async function ChecklistPage() {
+interface ChecklistPageProps {
+  searchParams: Promise<{
+    series?: string;
+    q?: string;
+    page?: string;
+  }>;
+}
+
+export default async function ChecklistPage({
+  searchParams,
+}: ChecklistPageProps) {
   const currentUser = await getCurrentUserProfile();
   if (!currentUser) {
     redirect("/login?next=/checklist");
   }
 
-  const [seriesList, issuesList, initialStatuses] = await Promise.all([
-    fetchAllSeriesWithCounts(),
-    fetchAllIssues(),
+  const params = await searchParams;
+  const searchQuery = (params.q ?? "").trim();
+  const selectedSeriesSlug = (params.series ?? "all").trim() || "all";
+  const parsedPage =
+    params.page && /^\d+$/.test(params.page)
+      ? Math.max(1, Number.parseInt(params.page, 10))
+      : 1;
+
+  const seriesList = await fetchAllSeriesWithCounts();
+  const activeSeries =
+    selectedSeriesSlug !== "all"
+      ? seriesList.find((s) => s.slug === selectedSeriesSlug) ?? null
+      : null;
+
+  const qLower = searchQuery.toLowerCase();
+  const matchingSeriesIds = qLower
+    ? seriesList
+        .filter(
+          (s) =>
+            s.title.toLowerCase().includes(qLower) ||
+            s.publisher.toLowerCase().includes(qLower)
+        )
+        .map((s) => s.id)
+    : [];
+
+  const [pageResult, initialStatuses] = await Promise.all([
+    fetchCatalogIssuesPage({
+      page: parsedPage,
+      pageSize: 50,
+      seriesId: activeSeries?.id ?? null,
+      search: searchQuery || null,
+      matchingSeriesIds,
+    }),
     fetchUserIssueStatuses(),
   ]);
+
+  const totalCatalogIssues = seriesList.reduce(
+    (sum, s) => sum + (s.issueCount ?? 0),
+    0
+  );
 
   return (
     <div className="space-y-8">
@@ -62,7 +107,13 @@ export default async function ChecklistPage() {
 
       <BulkChecklistWorkspace
         seriesList={seriesList}
-        issuesList={issuesList}
+        issuesList={pageResult.issues}
+        totalFilteredCount={pageResult.totalCount}
+        totalCatalogIssues={totalCatalogIssues}
+        currentPage={pageResult.page}
+        totalPages={pageResult.totalPages}
+        initialSeries={activeSeries ? activeSeries.slug : "all"}
+        initialQuery={searchQuery}
         initialStatuses={initialStatuses}
       />
     </div>

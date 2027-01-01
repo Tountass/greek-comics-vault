@@ -294,6 +294,127 @@ export const fetchAllSeriesWithCounts = cache(
   }
 );
 
+export interface PaginatedIssuesResult {
+  issues: IssueItem[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface FetchIssuesPageParams {
+  page?: number;
+  pageSize?: number;
+  seriesId?: string | null;
+  year?: number | null;
+  search?: string | null;
+  matchingSeriesIds?: string[];
+  sortOrder?: "asc" | "desc";
+}
+
+function sanitizePostgrestLike(input: string): string {
+  return input
+    .replace(/[%_,()]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export const fetchDistinctIssueYears = cache(
+  async (seriesId?: string | null): Promise<number[]> => {
+    const supabase = await createClient();
+    const { data } = await supabase.rpc("get_distinct_issue_years", {
+      p_series_id: seriesId ?? null,
+    });
+
+    return ((data ?? []) as { release_year: number }[])
+      .map((row) => Number(row.release_year))
+      .filter((y) => Number.isFinite(y));
+  }
+);
+
+export async function fetchCatalogIssuesPage(
+  params: FetchIssuesPageParams = {}
+): Promise<PaginatedIssuesResult> {
+  const pageSize = Math.max(1, Math.min(100, params.pageSize ?? 24));
+  const requestedPage = Math.max(1, Math.floor(params.page ?? 1));
+  const ascending = params.sortOrder !== "desc";
+
+  const supabase = await createClient();
+  let query = supabase
+    .from("issues")
+    .select(ISSUE_LIST_SELECT, { count: "exact" });
+
+  if (params.seriesId) {
+    query = query.eq("series_id", params.seriesId);
+  }
+
+  if (params.year && Number.isFinite(params.year)) {
+    query = query.eq("release_year", params.year);
+  }
+
+  const rawSearch = params.search?.trim() ?? "";
+  if (rawSearch) {
+    const cleaned = sanitizePostgrestLike(rawSearch);
+    const numericCandidate = rawSearch.replace(/^#/, "").trim();
+    const parsedNum = /^\d+$/.test(numericCandidate)
+      ? Number.parseInt(numericCandidate, 10)
+      : null;
+
+    const orFilters: string[] = [];
+    if (cleaned) {
+      orFilters.push(`title.ilike.%${cleaned}%`);
+      orFilters.push(`edition.ilike.%${cleaned}%`);
+    }
+    if (parsedNum !== null && Number.isFinite(parsedNum)) {
+      orFilters.push(`issue_number.eq.${parsedNum}`);
+      if (parsedNum >= 1900 && parsedNum <= 2100) {
+        orFilters.push(`release_year.eq.${parsedNum}`);
+      }
+    }
+    if (
+      !params.seriesId &&
+      params.matchingSeriesIds &&
+      params.matchingSeriesIds.length > 0
+    ) {
+      orFilters.push(`series_id.in.(${params.matchingSeriesIds.join(",")})`);
+    }
+
+    if (orFilters.length > 0) {
+      query = query.or(orFilters.join(","));
+    }
+  }
+
+  if (params.seriesId) {
+    query = query.order("issue_number", { ascending });
+  } else {
+    query = query
+      .order("release_year", { ascending })
+      .order("issue_number", { ascending });
+  }
+
+  const from = (requestedPage - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  const { data, count } = await query.range(from, to);
+
+  const totalCount = count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const safePage = Math.min(requestedPage, totalPages);
+
+  // If requestedPage was beyond totalPages and results exist, re-fetch last valid page
+  if (requestedPage > totalPages && totalCount > 0) {
+    return fetchCatalogIssuesPage({ ...params, page: totalPages });
+  }
+
+  return {
+    issues: ((data ?? []) as unknown as RawIssue[]).map(mapIssue),
+    totalCount,
+    page: safePage,
+    pageSize,
+    totalPages,
+  };
+}
+
 export async function fetchAllIssues(): Promise<IssueItem[]> {
   const supabase = await createClient();
 
@@ -318,6 +439,31 @@ export async function fetchRecentIssues(limit = 6): Promise<IssueItem[]> {
 
   return ((data ?? []) as unknown as RawIssue[]).map(mapIssue);
 }
+
+export const fetchSeriesHeaderBySlug = cache(
+  async (slug: string): Promise<SeriesItem | null> => {
+    const supabase = await createClient();
+
+    const [{ data: seriesRaw }, { data: countsData }] = await Promise.all([
+      supabase
+        .from("series")
+        .select(
+          "id, slug, title, publisher, description, start_year, end_year, cover_url, created_at"
+        )
+        .eq("slug", slug)
+        .maybeSingle(),
+      supabase.rpc("get_series_issue_counts"),
+    ]);
+
+    if (!seriesRaw) return null;
+
+    const match = (
+      (countsData ?? []) as { series_id: string; issue_count: number }[]
+    ).find((r) => r.series_id === seriesRaw.id);
+
+    return mapSeries(seriesRaw as RawSeries, Number(match?.issue_count ?? 0));
+  }
+);
 
 export const fetchSeriesBySlug = cache(
   async (

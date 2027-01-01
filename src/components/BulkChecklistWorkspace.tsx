@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   Loader2,
   RotateCcw,
@@ -28,20 +30,33 @@ import { createClient } from "@/lib/supabase/client";
 interface BulkChecklistWorkspaceProps {
   seriesList: SeriesItem[];
   issuesList: IssueItem[];
+  totalFilteredCount: number;
+  totalCatalogIssues: number;
+  currentPage: number;
+  totalPages: number;
+  initialSeries: string;
+  initialQuery: string;
   initialStatuses: UserIssueStatusSummary;
 }
 
 export function BulkChecklistWorkspace({
   seriesList,
   issuesList,
+  totalFilteredCount,
+  totalCatalogIssues,
+  currentPage,
+  totalPages,
+  initialSeries,
+  initialQuery,
   initialStatuses,
 }: BulkChecklistWorkspaceProps) {
   const router = useRouter();
-  const [selectedSeries, setSelectedSeries] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [isPending, startTransition] = useTransition();
+  const [searchInput, setSearchInput] = useState(initialQuery);
   const [defaultCondition, setDefaultCondition] =
     useState<CollectionCondition>("very_fine");
 
+  // Draft selections persist across server-side page flips until Save or Reset
   const [draftOwned, setDraftOwned] = useState<Set<string>>(
     () => new Set(initialStatuses.ownedIssueIds)
   );
@@ -52,6 +67,10 @@ export function BulkChecklistWorkspace({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSearchInput(initialQuery);
+  }, [initialQuery]);
 
   const initialOwnedSet = useMemo(
     () => new Set(initialStatuses.ownedIssueIds),
@@ -66,22 +85,39 @@ export function BulkChecklistWorkspace({
     [initialStatuses.verifiedIssueIds]
   );
 
-  const filteredIssues = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return issuesList.filter((issue) => {
-      if (selectedSeries !== "all" && issue.seriesSlug !== selectedSeries) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        issue.title.toLowerCase().includes(q) ||
-        issue.seriesTitle.toLowerCase().includes(q) ||
-        String(issue.issue_number).includes(q) ||
-        `#${issue.issue_number}`.includes(q) ||
-        String(issue.release_year).includes(q)
-      );
+  const navigateParams = (next: {
+    series?: string;
+    q?: string;
+    page?: number;
+  }) => {
+    const series = next.series ?? initialSeries;
+    const q = (next.q ?? searchInput).trim();
+    const page = next.page ?? 1;
+
+    const sp = new URLSearchParams();
+    if (series && series !== "all") sp.set("series", series);
+    if (q) sp.set("q", q);
+    if (page > 1) sp.set("page", String(page));
+
+    const qs = sp.toString();
+    startTransition(() => {
+      router.push(qs ? `/checklist?${qs}` : "/checklist");
     });
-  }, [issuesList, selectedSeries, searchQuery]);
+  };
+
+  useEffect(() => {
+    if (searchInput.trim() === initialQuery) return;
+    const timer = setTimeout(() => {
+      navigateParams({ q: searchInput, page: 1 });
+    }, 400);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInput]);
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    navigateParams({ q: searchInput, page: 1 });
+  };
 
   const ownedToAdd = useMemo(
     () => Array.from(draftOwned).filter((id) => !initialOwnedSet.has(id)),
@@ -124,10 +160,10 @@ export function BulkChecklistWorkspace({
     });
   };
 
-  const selectAllFilteredOwned = () => {
+  const selectAllOnPageOwned = () => {
     setDraftOwned((prev) => {
       const next = new Set(prev);
-      for (const issue of filteredIssues) {
+      for (const issue of issuesList) {
         next.add(issue.id);
       }
       return next;
@@ -218,18 +254,24 @@ export function BulkChecklistWorkspace({
 
   return (
     <div className="space-y-6">
-      {/* Sticky Filter & Save Bar */}
+      {/* Filter & Save Bar */}
       <div className="retro-card rounded-xl p-5 bg-[#fffdf8] space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <form
+          onSubmit={handleSearchSubmit}
+          className="grid grid-cols-1 md:grid-cols-12 gap-3"
+        >
           <div className="md:col-span-5 relative">
             <Search className="h-4 w-4 text-[#5c554b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Γρήγορη αναζήτηση (#1, τίτλος, έτος)..."
-              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-3 py-2 text-sm text-[#1b1917]"
+              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-9 py-2 text-sm text-[#1b1917]"
             />
+            {isPending && (
+              <Loader2 className="h-4 w-4 text-[#c83e2b] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+            )}
           </div>
 
           <div className="md:col-span-4">
@@ -276,44 +318,44 @@ export function BulkChecklistWorkspace({
               </span>
             </button>
           </div>
-        </div>
+        </form>
 
-        {/* Series Filter Tabs + Select All */}
+        {/* Series Filter Tabs + Select All on Page */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setSelectedSeries("all")}
+              onClick={() => navigateParams({ series: "all", page: 1 })}
               className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer ${
-                selectedSeries === "all"
+                initialSeries === "all"
                   ? "bg-[#26221d] text-[#faf6ee] border-[#26221d]"
                   : "bg-[#faf6ee] text-[#3a352e] border-[#c4b7a3] hover:border-[#26221d]"
               }`}
             >
-              Όλες ({issuesList.length})
+              Όλες ({totalCatalogIssues.toLocaleString("el-GR")})
             </button>
             {seriesList.map((s) => (
               <button
                 key={s.id}
                 type="button"
-                onClick={() => setSelectedSeries(s.slug)}
+                onClick={() => navigateParams({ series: s.slug, page: 1 })}
                 className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer ${
-                  selectedSeries === s.slug
+                  initialSeries === s.slug
                     ? "bg-[#c83e2b] text-[#fffdf8] border-[#26221d]"
                     : "bg-[#faf6ee] text-[#3a352e] border-[#c4b7a3] hover:border-[#26221d]"
                 }`}
               >
-                {s.title} ({s.issueCount ?? 0})
+                {s.title} ({(s.issueCount ?? 0).toLocaleString("el-GR")})
               </button>
             ))}
           </div>
 
           <button
             type="button"
-            onClick={selectAllFilteredOwned}
+            onClick={selectAllOnPageOwned}
             className="text-xs font-bold text-[#2a6f4e] hover:underline cursor-pointer"
           >
-            + Επιλογή όλων των εμφανιζόμενων στη συλλογή ({filteredIssues.length})
+            + Επιλογή όλων της σελίδας ({issuesList.length})
           </button>
         </div>
       </div>
@@ -340,8 +382,12 @@ export function BulkChecklistWorkspace({
         </div>
       )}
 
-      {/* Fast Checklist Table */}
-      <div className="retro-card rounded-xl overflow-hidden bg-[#fffdf8]">
+      {/* Fast Paginated Checklist Table */}
+      <div
+        className={`retro-card rounded-xl overflow-hidden bg-[#fffdf8] transition-opacity ${
+          isPending ? "opacity-65" : "opacity-100"
+        }`}
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -355,7 +401,7 @@ export function BulkChecklistWorkspace({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#e8decb] text-sm">
-              {filteredIssues.map((issue) => {
+              {issuesList.map((issue) => {
                 const isOwned = draftOwned.has(issue.id);
                 const isWish = draftWishlist.has(issue.id);
                 const isVerified = verifiedSet.has(issue.id);
@@ -364,9 +410,7 @@ export function BulkChecklistWorkspace({
                   <tr
                     key={issue.id}
                     className={`transition-colors ${
-                      isOwned
-                        ? "bg-[#f4faf6]"
-                        : "hover:bg-[#faf6ee]/80"
+                      isOwned ? "bg-[#f4faf6]" : "hover:bg-[#faf6ee]/80"
                     }`}
                   >
                     <td className="py-3 px-4">
@@ -448,10 +492,56 @@ export function BulkChecklistWorkspace({
                   </tr>
                 );
               })}
+              {issuesList.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-8 text-center text-sm text-[#5c554b]"
+                  >
+                    Δεν βρέθηκαν τεύχη με τα τρέχοντα φίλτρα.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {totalPages > 1 && (
+        <nav
+          aria-label="Σελιδοποίηση checklist"
+          className="flex flex-wrap items-center justify-between gap-3 pt-2"
+        >
+          <button
+            type="button"
+            disabled={currentPage <= 1 || isPending}
+            onClick={() =>
+              navigateParams({ page: Math.max(1, currentPage - 1) })
+            }
+            className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <span>Προηγούμενη</span>
+          </button>
+
+          <span className="font-mono-retro text-xs font-bold text-[#5c554b]">
+            Σελίδα {currentPage} από {totalPages} (
+            {totalFilteredCount.toLocaleString("el-GR")} τεύχη)
+          </span>
+
+          <button
+            type="button"
+            disabled={currentPage >= totalPages || isPending}
+            onClick={() =>
+              navigateParams({ page: Math.min(totalPages, currentPage + 1) })
+            }
+            className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
+          >
+            <span>Επόμενη</span>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </nav>
+      )}
     </div>
   );
 }

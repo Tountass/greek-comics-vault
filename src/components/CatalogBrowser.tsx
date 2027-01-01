@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Calendar,
@@ -11,6 +12,7 @@ import {
   Filter,
   Heart,
   Layers,
+  Loader2,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -19,25 +21,40 @@ import { IssueItem, SeriesItem, UserIssueStatusSummary } from "@/types/comics";
 import { ComicCoverPlaceholder } from "@/components/ComicCoverPlaceholder";
 import { RarityBadge } from "@/components/RarityBadge";
 
-const ISSUES_PER_PAGE = 24;
-
 interface CatalogBrowserProps {
   seriesList: SeriesItem[];
   issuesList: IssueItem[];
+  totalIssuesCount: number;
+  currentPage: number;
+  totalPages: number;
+  pageSize: number;
   years: number[];
+  initialQuery: string;
+  initialSeries: string;
+  initialYear: string;
   userStatuses: UserIssueStatusSummary;
 }
 
 export function CatalogBrowser({
   seriesList,
   issuesList,
+  totalIssuesCount,
+  currentPage,
+  totalPages,
+  pageSize,
   years,
+  initialQuery,
+  initialSeries,
+  initialYear,
   userStatuses,
 }: CatalogBrowserProps) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedSeries, setSelectedSeries] = useState<string>("all");
-  const [selectedYear, setSelectedYear] = useState<string>("all");
-  const [currentPage, setCurrentPage] = useState<number>(1);
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [searchInput, setSearchInput] = useState(initialQuery);
+
+  useEffect(() => {
+    setSearchInput(initialQuery);
+  }, [initialQuery]);
 
   const ownedSet = useMemo(
     () => new Set(userStatuses.ownedIssueIds),
@@ -53,124 +70,81 @@ export function CatalogBrowser({
   );
 
   const hasFilters =
-    searchQuery.trim() !== "" ||
-    selectedSeries !== "all" ||
-    selectedYear !== "all";
+    initialQuery !== "" ||
+    initialSeries !== "all" ||
+    initialYear !== "all";
+
+  const navigateWithParams = (next: {
+    q?: string;
+    series?: string;
+    year?: string;
+    page?: number;
+  }) => {
+    const q = (next.q ?? searchInput).trim();
+    const series = next.series ?? initialSeries;
+    const year = next.year ?? initialYear;
+    const page = next.page ?? 1;
+
+    const sp = new URLSearchParams();
+    if (q) sp.set("q", q);
+    if (series && series !== "all") sp.set("series", series);
+    if (year && year !== "all") sp.set("year", year);
+    if (page > 1) sp.set("page", String(page));
+
+    const qs = sp.toString();
+    startTransition(() => {
+      router.push(qs ? `/catalog?${qs}` : "/catalog");
+    });
+  };
+
+  // Debounced search sync while typing
+  useEffect(() => {
+    if (searchInput.trim() === initialQuery) return;
+    const timer = setTimeout(() => {
+      navigateWithParams({ q: searchInput, page: 1 });
+    }, 400);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInput]);
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    navigateWithParams({ q: searchInput, page: 1 });
+  };
 
   const resetFilters = () => {
-    setSearchQuery("");
-    setSelectedSeries("all");
-    setSelectedYear("all");
-    setCurrentPage(1);
-  };
-
-  const handleSearchChange = (value: string) => {
-    setSearchQuery(value);
-    setCurrentPage(1);
-  };
-
-  const handleSeriesChange = (value: string) => {
-    setSelectedSeries(value);
-    setCurrentPage(1);
-  };
-
-  const handleYearChange = (value: string) => {
-    setSelectedYear(value);
-    setCurrentPage(1);
-  };
-
-  const filteredIssues = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-
-    return issuesList.filter((issue) => {
-      if (selectedSeries !== "all" && issue.seriesSlug !== selectedSeries) {
-        return false;
-      }
-      if (
-        selectedYear !== "all" &&
-        String(issue.release_year) !== selectedYear
-      ) {
-        return false;
-      }
-      if (!q) return true;
-
-      return (
-        issue.title.toLowerCase().includes(q) ||
-        issue.seriesTitle.toLowerCase().includes(q) ||
-        issue.publisher.toLowerCase().includes(q) ||
-        (issue.edition?.toLowerCase().includes(q) ?? false) ||
-        String(issue.issue_number).includes(q) ||
-        `#${issue.issue_number}`.includes(q) ||
-        String(issue.release_year).includes(q)
-      );
+    setSearchInput("");
+    startTransition(() => {
+      router.push("/catalog");
     });
-  }, [issuesList, searchQuery, selectedSeries, selectedYear]);
-
-  const totalCountsBySeries = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const issue of issuesList) {
-      map.set(issue.seriesSlug, (map.get(issue.seriesSlug) ?? 0) + 1);
-    }
-    return map;
-  }, [issuesList]);
-
-  const matchingCountsBySeries = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const issue of filteredIssues) {
-      map.set(issue.seriesSlug, (map.get(issue.seriesSlug) ?? 0) + 1);
-    }
-    return map;
-  }, [filteredIssues]);
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredIssues.length / ISSUES_PER_PAGE)
-  );
-  const safePage = Math.min(currentPage, totalPages);
-  const pageStartIndex = (safePage - 1) * ISSUES_PER_PAGE;
-  const paginatedIssues = useMemo(
-    () =>
-      filteredIssues.slice(pageStartIndex, pageStartIndex + ISSUES_PER_PAGE),
-    [filteredIssues, pageStartIndex]
-  );
+  };
 
   const filteredSeries = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-
+    const q = initialQuery.trim().toLowerCase();
     return seriesList.filter((series) => {
-      if (selectedSeries !== "all" && series.slug !== selectedSeries) {
+      if (initialSeries !== "all" && series.slug !== initialSeries) {
         return false;
       }
-      if (selectedYear !== "all") {
-        if ((matchingCountsBySeries.get(series.slug) ?? 0) === 0) {
-          return false;
-        }
-      }
       if (!q) return true;
-
-      const matchesSeriesMeta =
+      return (
         series.title.toLowerCase().includes(q) ||
         series.publisher.toLowerCase().includes(q) ||
-        series.category.toLowerCase().includes(q);
-
-      const matchesAnyIssue =
-        (matchingCountsBySeries.get(series.slug) ?? 0) > 0;
-
-      return matchesSeriesMeta || matchesAnyIssue;
+        series.category.toLowerCase().includes(q) ||
+        issuesList.some((i) => i.seriesSlug === series.slug)
+      );
     });
-  }, [
-    seriesList,
-    matchingCountsBySeries,
-    searchQuery,
-    selectedSeries,
-    selectedYear,
-  ]);
+  }, [seriesList, issuesList, initialQuery, initialSeries]);
+
+  const pageStartIndex = (currentPage - 1) * pageSize;
 
   return (
     <div className="space-y-10">
       {/* Search & Filter Toolbar */}
       <div className="retro-card rounded-xl p-5 sm:p-6 bg-[#fffdf8] space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <form
+          onSubmit={handleSearchSubmit}
+          className="grid grid-cols-1 md:grid-cols-12 gap-3"
+        >
           {/* Search Bar */}
           <div className="md:col-span-6 relative">
             <label htmlFor="catalog-search" className="sr-only">
@@ -180,11 +154,14 @@ export function CatalogBrowser({
             <input
               id="catalog-search"
               type="text"
-              value={searchQuery}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Αναζήτηση (π.χ. Μίκυ Μάους, #1, 1970, Χέλινγκεν)..."
-              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-10 pr-4 py-2.5 text-sm text-[#1b1917] placeholder:text-[#7c7366] focus:outline-none focus:ring-2 focus:ring-[#c83e2b]"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Αναζήτηση (π.χ. Μίκυ Μάους, #1, 1970, Μπλεκ)..."
+              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-10 pr-9 py-2.5 text-sm text-[#1b1917] placeholder:text-[#7c7366] focus:outline-none focus:ring-2 focus:ring-[#c83e2b]"
             />
+            {isPending && (
+              <Loader2 className="h-4 w-4 text-[#c83e2b] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+            )}
           </div>
 
           {/* Series Select */}
@@ -195,14 +172,20 @@ export function CatalogBrowser({
             <Filter className="h-4 w-4 text-[#5c554b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               id="series-filter"
-              value={selectedSeries}
-              onChange={(e) => handleSeriesChange(e.target.value)}
+              value={initialSeries}
+              onChange={(e) =>
+                navigateWithParams({
+                  series: e.target.value,
+                  year: "all",
+                  page: 1,
+                })
+              }
               className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-3 py-2.5 text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
             >
               <option value="all">Όλες οι σειρές</option>
               {seriesList.map((series) => (
                 <option key={series.id} value={series.slug}>
-                  {series.title}
+                  {series.title} ({series.issueCount ?? 0})
                 </option>
               ))}
             </select>
@@ -216,8 +199,10 @@ export function CatalogBrowser({
             <Calendar className="h-4 w-4 text-[#5c554b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               id="year-filter"
-              value={selectedYear}
-              onChange={(e) => handleYearChange(e.target.value)}
+              value={initialYear}
+              onChange={(e) =>
+                navigateWithParams({ year: e.target.value, page: 1 })
+              }
               className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-3 py-2.5 text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
             >
               <option value="all">Όλα τα έτη</option>
@@ -228,7 +213,7 @@ export function CatalogBrowser({
               ))}
             </select>
           </div>
-        </div>
+        </form>
 
         {/* Quick Series Pills + Reset */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -238,9 +223,11 @@ export function CatalogBrowser({
             </span>
             <button
               type="button"
-              onClick={() => handleSeriesChange("all")}
+              onClick={() =>
+                navigateWithParams({ series: "all", year: "all", page: 1 })
+              }
               className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
-                selectedSeries === "all"
+                initialSeries === "all"
                   ? "bg-[#26221d] text-[#faf6ee] border-[#26221d]"
                   : "bg-[#faf6ee] text-[#3a352e] border-[#c4b7a3] hover:border-[#26221d]"
               }`}
@@ -251,9 +238,15 @@ export function CatalogBrowser({
               <button
                 key={series.id}
                 type="button"
-                onClick={() => handleSeriesChange(series.slug)}
+                onClick={() =>
+                  navigateWithParams({
+                    series: series.slug,
+                    year: "all",
+                    page: 1,
+                  })
+                }
                 className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
-                  selectedSeries === series.slug
+                  initialSeries === series.slug
                     ? "bg-[#c83e2b] text-[#fffdf8] border-[#26221d]"
                     : "bg-[#faf6ee] text-[#3a352e] border-[#c4b7a3] hover:border-[#26221d]"
                 }`}
@@ -294,76 +287,74 @@ export function CatalogBrowser({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {filteredSeries.map((series) => {
-              const matchingCount = matchingCountsBySeries.get(series.slug) ?? 0;
-              const totalCount = totalCountsBySeries.get(series.slug) ?? 0;
-
-              return (
-                <Link
-                  key={series.id}
-                  href={`/series/${series.slug}`}
-                  className="retro-card retro-card-hover rounded-lg p-5 flex flex-col justify-between gap-4 bg-[#fffdf8] group"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2.5">
-                      <span
-                        className="text-[10px] font-mono-retro font-bold uppercase tracking-wider px-2 py-0.5 rounded-xs text-[#fffdf8]"
-                        style={{ backgroundColor: series.accentColor }}
-                      >
-                        {series.category}
-                      </span>
-                      <span className="font-mono-retro text-xs font-bold text-[#5c554b]">
-                        {series.start_year}–{series.end_year ?? "Σήμερα"}
-                      </span>
-                    </div>
-                    <h3 className="font-display text-xl font-extrabold text-[#1b1917] group-hover:text-[#c83e2b] transition-colors">
-                      {series.title}
-                    </h3>
-                    <p className="text-xs font-semibold text-[#5c554b] mt-0.5">
-                      {series.publisher}
-                    </p>
-                    <p className="text-xs text-[#4d463e] mt-2.5 leading-relaxed line-clamp-2">
-                      {series.description}
-                    </p>
-                  </div>
-
-                  <div className="pt-3 border-t border-[#e5dac6] flex items-center justify-between text-xs font-bold">
-                    <span className="font-mono-retro text-[#3a352e]">
-                      {hasFilters
-                        ? `${matchingCount} από ${totalCount} τεύχη`
-                        : `${totalCount} τεύχη στον κατάλογο`}
+            {filteredSeries.map((series) => (
+              <Link
+                key={series.id}
+                href={`/series/${series.slug}`}
+                className="retro-card retro-card-hover rounded-lg p-5 flex flex-col justify-between gap-4 bg-[#fffdf8] group"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <span
+                      className="text-[10px] font-mono-retro font-bold uppercase tracking-wider px-2 py-0.5 rounded-xs text-[#fffdf8]"
+                      style={{ backgroundColor: series.accentColor }}
+                    >
+                      {series.category}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[#1e4e79] group-hover:text-[#c83e2b]">
-                      <span>Άνοιγμα</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
+                    <span className="font-mono-retro text-xs font-bold text-[#5c554b]">
+                      {series.start_year}–{series.end_year ?? "Σήμερα"}
                     </span>
                   </div>
-                </Link>
-              );
-            })}
+                  <h3 className="font-display text-xl font-extrabold text-[#1b1917] group-hover:text-[#c83e2b] transition-colors">
+                    {series.title}
+                  </h3>
+                  <p className="text-xs font-semibold text-[#5c554b] mt-0.5">
+                    {series.publisher}
+                  </p>
+                  <p className="text-xs text-[#4d463e] mt-2.5 leading-relaxed line-clamp-2">
+                    {series.description}
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-[#e5dac6] flex items-center justify-between text-xs font-bold">
+                  <span className="font-mono-retro text-[#3a352e]">
+                    {(series.issueCount ?? 0).toLocaleString("el-GR")} τεύχη στον κατάλογο
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#1e4e79] group-hover:text-[#c83e2b]">
+                    <span>Άνοιγμα</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
+              </Link>
+            ))}
           </div>
         )}
       </section>
 
-      {/* Matching Issues Grid */}
-      <section className="space-y-4">
+      {/* Matching Issues Grid (Server-Side Paginated) */}
+      <section
+        className={`space-y-4 transition-opacity ${
+          isPending ? "opacity-65" : "opacity-100"
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#1b1917]">
             Τεύχη Καταλόγου{" "}
             <span className="font-mono-retro text-sm font-bold text-[#5c554b]">
-              ({filteredIssues.length})
+              ({totalIssuesCount.toLocaleString("el-GR")})
             </span>
           </h2>
-          {filteredIssues.length > ISSUES_PER_PAGE && (
+          {totalIssuesCount > pageSize && (
             <span className="font-mono-retro text-xs font-bold text-[#5c554b]">
               Εμφάνιση {pageStartIndex + 1}–
-              {Math.min(pageStartIndex + ISSUES_PER_PAGE, filteredIssues.length)}{" "}
-              από {filteredIssues.length} • Σελίδα {safePage}/{totalPages}
+              {Math.min(pageStartIndex + issuesList.length, totalIssuesCount)}{" "}
+              από {totalIssuesCount.toLocaleString("el-GR")} • Σελίδα{" "}
+              {currentPage}/{totalPages}
             </span>
           )}
         </div>
 
-        {filteredIssues.length === 0 ? (
+        {issuesList.length === 0 ? (
           <div className="retro-panel rounded-xl p-10 text-center space-y-3">
             <p className="font-display text-lg font-bold text-[#1b1917]">
               Δεν βρέθηκαν τεύχη
@@ -384,78 +375,78 @@ export function CatalogBrowser({
         ) : (
           <div className="space-y-6">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-5">
-              {paginatedIssues.map((issue) => {
-              const isOwned = ownedSet.has(issue.id);
-              const isVerified = verifiedSet.has(issue.id);
-              const isWishlist = wishlistSet.has(issue.id);
+              {issuesList.map((issue) => {
+                const isOwned = ownedSet.has(issue.id);
+                const isVerified = verifiedSet.has(issue.id);
+                const isWishlist = wishlistSet.has(issue.id);
 
-              return (
-                <Link
-                  key={issue.id}
-                  href={`/issue/${issue.id}`}
-                  className="retro-panel rounded-lg p-3 hover:border-[#26221d] hover:shadow-[3px_3px_0px_#26221d] transition-all flex flex-col gap-3 group"
-                >
-                  <div className="relative">
-                    <ComicCoverPlaceholder issue={issue} size="sm" />
-                    {(isOwned || isWishlist) && (
-                      <div className="absolute -top-2 -right-2 z-20 flex flex-col items-end gap-1">
-                        {isOwned && (
-                          <span
-                            title={
-                              isVerified
-                                ? "Στη συλλογή σου (Επιβεβαιωμένο)"
-                                : "Στη συλλογή σου"
-                            }
-                            className="inline-flex items-center gap-1 rounded-full bg-[#2a6f4e] text-[#fffdf8] border border-[#26221d] px-2 py-0.5 text-[10px] font-bold shadow-[1px_1px_0px_#26221d]"
-                          >
-                            {isVerified ? (
-                              <ShieldCheck className="h-3 w-3" />
-                            ) : (
-                              <CheckCircle2 className="h-3 w-3" />
-                            )}
-                            <span>Συλλογή</span>
-                          </span>
-                        )}
-                        {isWishlist && (
-                          <span
-                            title="Στο Wishlist σου"
-                            className="inline-flex items-center gap-1 rounded-full bg-[#c83e2b] text-[#fffdf8] border border-[#26221d] px-2 py-0.5 text-[10px] font-bold shadow-[1px_1px_0px_#26221d]"
-                          >
-                            <Heart className="h-3 w-3 fill-current" />
-                            <span>Wishlist</span>
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-1 flex-1 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between gap-1 text-[11px]">
-                        <span className="font-bold text-[#c83e2b] truncate">
-                          {issue.seriesTitle}
-                        </span>
-                        <span className="font-mono-retro font-bold text-[#5c554b]">
-                          {issue.release_year}
-                        </span>
-                      </div>
-                      <h3 className="text-xs sm:text-sm font-bold text-[#1b1917] leading-snug mt-0.5 line-clamp-2 group-hover:text-[#1e4e79]">
-                        Τεύχος #{issue.issue_number}: {issue.title}
-                      </h3>
-                    </div>
-
-                    <div className="pt-2 flex items-center justify-between gap-1">
-                      <RarityBadge rarity={issue.rarity} />
-                      {issue.edition && (
-                        <span className="font-mono-retro text-[10px] font-bold text-[#5c554b] truncate max-w-[90px]">
-                          {issue.edition.split("•").pop()?.trim()}
-                        </span>
+                return (
+                  <Link
+                    key={issue.id}
+                    href={`/issue/${issue.id}`}
+                    className="retro-panel rounded-lg p-3 hover:border-[#26221d] hover:shadow-[3px_3px_0px_#26221d] transition-all flex flex-col gap-3 group"
+                  >
+                    <div className="relative">
+                      <ComicCoverPlaceholder issue={issue} size="sm" />
+                      {(isOwned || isWishlist) && (
+                        <div className="absolute -top-2 -right-2 z-20 flex flex-col items-end gap-1">
+                          {isOwned && (
+                            <span
+                              title={
+                                isVerified
+                                  ? "Στη συλλογή σου (Επιβεβαιωμένο)"
+                                  : "Στη συλλογή σου"
+                              }
+                              className="inline-flex items-center gap-1 rounded-full bg-[#2a6f4e] text-[#fffdf8] border border-[#26221d] px-2 py-0.5 text-[10px] font-bold shadow-[1px_1px_0px_#26221d]"
+                            >
+                              {isVerified ? (
+                                <ShieldCheck className="h-3 w-3" />
+                              ) : (
+                                <CheckCircle2 className="h-3 w-3" />
+                              )}
+                              <span>Συλλογή</span>
+                            </span>
+                          )}
+                          {isWishlist && (
+                            <span
+                              title="Στο Wishlist σου"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#c83e2b] text-[#fffdf8] border border-[#26221d] px-2 py-0.5 text-[10px] font-bold shadow-[1px_1px_0px_#26221d]"
+                            >
+                              <Heart className="h-3 w-3 fill-current" />
+                              <span>Wishlist</span>
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
-                  </div>
-                </Link>
-              );
-            })}
+
+                    <div className="space-y-1 flex-1 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center justify-between gap-1 text-[11px]">
+                          <span className="font-bold text-[#c83e2b] truncate">
+                            {issue.seriesTitle}
+                          </span>
+                          <span className="font-mono-retro font-bold text-[#5c554b]">
+                            {issue.release_year}
+                          </span>
+                        </div>
+                        <h3 className="text-xs sm:text-sm font-bold text-[#1b1917] leading-snug mt-0.5 line-clamp-2 group-hover:text-[#1e4e79]">
+                          Τεύχος #{issue.issue_number}: {issue.title}
+                        </h3>
+                      </div>
+
+                      <div className="pt-2 flex items-center justify-between gap-1">
+                        <RarityBadge rarity={issue.rarity} />
+                        {issue.edition && (
+                          <span className="font-mono-retro text-[10px] font-bold text-[#5c554b] truncate max-w-[90px]">
+                            {issue.edition.split("•").pop()?.trim()}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
 
             {totalPages > 1 && (
@@ -465,8 +456,10 @@ export function CatalogBrowser({
               >
                 <button
                   type="button"
-                  disabled={safePage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage <= 1 || isPending}
+                  onClick={() =>
+                    navigateWithParams({ page: Math.max(1, currentPage - 1) })
+                  }
                   className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -479,18 +472,22 @@ export function CatalogBrowser({
                       (pageNum) =>
                         pageNum === 1 ||
                         pageNum === totalPages ||
-                        Math.abs(pageNum - safePage) <= 2
+                        Math.abs(pageNum - currentPage) <= 2
                     )
                     .map((pageNum, idx, arr) => (
-                      <span key={pageNum} className="inline-flex items-center gap-1.5">
+                      <span
+                        key={pageNum}
+                        className="inline-flex items-center gap-1.5"
+                      >
                         {idx > 0 && pageNum - arr[idx - 1] > 1 && (
                           <span className="px-1 text-xs text-[#5c554b]">…</span>
                         )}
                         <button
                           type="button"
-                          onClick={() => setCurrentPage(pageNum)}
-                          className={`min-w-[32px] h-8 rounded-md border font-mono-retro text-xs font-bold cursor-pointer transition-colors ${
-                            pageNum === safePage
+                          disabled={isPending}
+                          onClick={() => navigateWithParams({ page: pageNum })}
+                          className={`min-w-[32px] h-8 px-1.5 rounded-md border font-mono-retro text-xs font-bold cursor-pointer transition-colors ${
+                            pageNum === currentPage
                               ? "bg-[#26221d] text-[#faf6ee] border-[#26221d]"
                               : "bg-[#fffdf8] text-[#1b1917] border-[#c4b7a3] hover:border-[#26221d]"
                           }`}
@@ -503,9 +500,11 @@ export function CatalogBrowser({
 
                 <button
                   type="button"
-                  disabled={safePage >= totalPages}
+                  disabled={currentPage >= totalPages || isPending}
                   onClick={() =>
-                    setCurrentPage((p) => Math.min(totalPages, p + 1))
+                    navigateWithParams({
+                      page: Math.min(totalPages, currentPage + 1),
+                    })
                   }
                   className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
                 >

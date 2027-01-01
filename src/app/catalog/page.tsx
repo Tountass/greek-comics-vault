@@ -2,8 +2,9 @@ import { Metadata } from "next";
 import Link from "next/link";
 import { BookPlus, CheckSquare } from "lucide-react";
 import {
-  fetchAllIssues,
   fetchAllSeriesWithCounts,
+  fetchCatalogIssuesPage,
+  fetchDistinctIssueYears,
   fetchUserIssueStatuses,
 } from "@/lib/supabase/queries";
 import { CatalogBrowser } from "@/components/CatalogBrowser";
@@ -14,19 +15,62 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Κατάλογος Κόμικς — Greek Comics Vault",
   description:
-    "Περιηγηθείτε στις κλασικές ελληνικές σειρές κόμικς (Μίκυ Μάους, Μπλεκ, Ζαγκόρ) με αναζήτηση και φίλτρα ανά σειρά και έτος.",
+    "Περιηγηθείτε στις κλασικές ελληνικές σειρές κόμικς (Μίκυ Μάους, Μεγάλο Μίκυ, Μπλεκ, Μεγάλος Μπλεκ, Ζαγκόρ, Περιπέτεια, Όμπραξ) με αναζήτηση και φίλτρα ανά σειρά και έτος.",
 };
 
-export default async function CatalogPage() {
-  const [seriesList, issuesList, userStatuses] = await Promise.all([
-    fetchAllSeriesWithCounts(),
-    fetchAllIssues(),
+interface CatalogPageProps {
+  searchParams: Promise<{
+    q?: string;
+    series?: string;
+    year?: string;
+    page?: string;
+  }>;
+}
+
+export default async function CatalogPage({ searchParams }: CatalogPageProps) {
+  const params = await searchParams;
+  const searchQuery = (params.q ?? "").trim();
+  const selectedSeriesSlug = (params.series ?? "all").trim() || "all";
+  const selectedYearStr = (params.year ?? "all").trim() || "all";
+  const parsedYear =
+    selectedYearStr !== "all" && /^\d{4}$/.test(selectedYearStr)
+      ? Number.parseInt(selectedYearStr, 10)
+      : null;
+  const parsedPage =
+    params.page && /^\d+$/.test(params.page)
+      ? Math.max(1, Number.parseInt(params.page, 10))
+      : 1;
+
+  const seriesList = await fetchAllSeriesWithCounts();
+  const activeSeries =
+    selectedSeriesSlug !== "all"
+      ? seriesList.find((s) => s.slug === selectedSeriesSlug) ?? null
+      : null;
+
+  const qLower = searchQuery.toLowerCase();
+  const matchingSeriesIds = qLower
+    ? seriesList
+        .filter(
+          (s) =>
+            s.title.toLowerCase().includes(qLower) ||
+            s.publisher.toLowerCase().includes(qLower) ||
+            s.category.toLowerCase().includes(qLower)
+        )
+        .map((s) => s.id)
+    : [];
+
+  const [pageResult, years, userStatuses] = await Promise.all([
+    fetchCatalogIssuesPage({
+      page: parsedPage,
+      pageSize: 24,
+      seriesId: activeSeries?.id ?? null,
+      year: parsedYear,
+      search: searchQuery || null,
+      matchingSeriesIds,
+    }),
+    fetchDistinctIssueYears(activeSeries?.id ?? null),
     fetchUserIssueStatuses(),
   ]);
-
-  const years = Array.from(
-    new Set(issuesList.map((i) => i.release_year))
-  ).sort((a, b) => a - b);
 
   return (
     <div className="space-y-8">
@@ -64,8 +108,15 @@ export default async function CatalogPage() {
 
       <CatalogBrowser
         seriesList={seriesList}
-        issuesList={issuesList}
+        issuesList={pageResult.issues}
+        totalIssuesCount={pageResult.totalCount}
+        currentPage={pageResult.page}
+        totalPages={pageResult.totalPages}
+        pageSize={pageResult.pageSize}
         years={years}
+        initialQuery={searchQuery}
+        initialSeries={activeSeries ? activeSeries.slug : "all"}
+        initialYear={parsedYear ? String(parsedYear) : "all"}
         userStatuses={userStatuses}
       />
 
