@@ -9,6 +9,8 @@ import {
   Calendar,
   CheckCircle2,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   Loader2,
   Save,
@@ -26,6 +28,8 @@ import { ComicCoverPlaceholder } from "@/components/ComicCoverPlaceholder";
 import { RarityBadge } from "@/components/RarityBadge";
 import { createClient } from "@/lib/supabase/client";
 
+const ISSUES_PER_PAGE = 24;
+
 interface SeriesIssuesGridProps {
   seriesSlug: string;
   issues: IssueItem[];
@@ -42,6 +46,7 @@ export function SeriesIssuesGrid({
   const router = useRouter();
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [yearFilter, setYearFilter] = useState<string>("all");
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   // Bulk checklist mode state
   const [checklistMode, setChecklistMode] = useState(false);
@@ -87,6 +92,18 @@ export function SeriesIssuesGrid({
         : b.issue_number - a.issue_number
     );
   }, [issues, sortOrder, yearFilter]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(visibleIssues.length / ISSUES_PER_PAGE)
+  );
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safePage - 1) * ISSUES_PER_PAGE;
+  const paginatedIssues = useMemo(
+    () =>
+      visibleIssues.slice(pageStartIndex, pageStartIndex + ISSUES_PER_PAGE),
+    [visibleIssues, pageStartIndex]
+  );
 
   const toAdd = useMemo(
     () => Array.from(draftOwned).filter((id) => !initialOwnedSet.has(id)),
@@ -240,7 +257,10 @@ export function SeriesIssuesGrid({
             <select
               aria-label="Φίλτρο έτους σειράς"
               value={yearFilter}
-              onChange={(e) => setYearFilter(e.target.value)}
+              onChange={(e) => {
+                setYearFilter(e.target.value);
+                setCurrentPage(1);
+              }}
               className="rounded-md border border-[#26221d] bg-[#fffdf8] pl-8 pr-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer"
             >
               <option value="all">Όλα τα έτη</option>
@@ -254,9 +274,10 @@ export function SeriesIssuesGrid({
 
           <button
             type="button"
-            onClick={() =>
-              setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))
-            }
+            onClick={() => {
+              setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
+              setCurrentPage(1);
+            }}
             className="inline-flex items-center gap-1.5 rounded-md border border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer"
           >
             <ArrowUpDown className="h-3.5 w-3.5" />
@@ -341,7 +362,7 @@ export function SeriesIssuesGrid({
 
       {/* Issues Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-5">
-        {visibleIssues.map((issue) => {
+        {paginatedIssues.map((issue) => {
           const isOwned = checklistMode
             ? draftOwned.has(issue.id)
             : initialOwnedSet.has(issue.id);
@@ -464,6 +485,37 @@ export function SeriesIssuesGrid({
           );
         })}
       </div>
+
+      {totalPages > 1 && (
+        <nav
+          aria-label="Σελιδοποίηση τευχών σειράς"
+          className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#dfd4c0]"
+        >
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <span>Προηγούμενη</span>
+          </button>
+
+          <span className="font-mono-retro text-xs font-bold text-[#5c554b]">
+            Σελίδα {safePage} από {totalPages} ({visibleIssues.length} τεύχη)
+          </span>
+
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
+          >
+            <span>Επόμενη</span>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </nav>
+      )}
     </div>
   );
 }

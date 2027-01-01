@@ -79,6 +79,10 @@ export default async function PublicCollectorPage({
               <img
                 src={profile.avatar_url}
                 alt={displayName}
+                width={64}
+                height={64}
+                loading="lazy"
+                decoding="async"
                 className="h-16 w-16 rounded-full object-cover border-2 border-[#faf6ee] shrink-0"
               />
             ) : (
@@ -289,6 +293,10 @@ export default async function PublicCollectorPage({
                       <img
                         src={item.photo_url}
                         alt={`${item.issue.seriesTitle} #${item.issue.issue_number}`}
+                        width={80}
+                        height={96}
+                        loading="lazy"
+                        decoding="async"
                         className="h-24 w-20 object-cover rounded border-2 border-[#26221d] bg-[#f2eadb]"
                       />
                       <span className="absolute bottom-1 right-1 rounded bg-black/70 p-0.5 text-white">

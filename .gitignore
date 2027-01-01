@@ -42,3 +42,7 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local cover compression cache
+/scripts/.covers-webp/
+

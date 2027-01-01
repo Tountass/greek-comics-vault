@@ -3,11 +3,13 @@ import { IssueItem } from "@/types/comics";
 interface ComicCoverPlaceholderProps {
   issue: IssueItem;
   size?: "sm" | "md" | "lg";
+  priority?: boolean;
 }
 
 export function ComicCoverPlaceholder({
   issue,
   size = "md",
+  priority = false,
 }: ComicCoverPlaceholderProps) {
   const { coverTheme } = issue;
   const isLarge = size === "lg";
@@ -20,6 +22,11 @@ export function ComicCoverPlaceholder({
         <img
           src={issue.cover_url}
           alt={`Εξώφυλλο ${issue.seriesTitle} #${issue.issue_number}`}
+          width={420}
+          height={630}
+          loading={priority ? "eager" : "lazy"}
+          decoding="async"
+          fetchPriority={priority ? "high" : "auto"}
           className="h-full w-full object-cover"
         />
       </div>

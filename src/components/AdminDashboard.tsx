@@ -430,6 +430,10 @@ export function AdminDashboard({
                         <img
                           src={d.photoUrl}
                           alt={d.issueLabel}
+                          width={80}
+                          height={96}
+                          loading="lazy"
+                          decoding="async"
                           className="h-24 w-20 object-cover rounded border-2 border-[#26221d]"
                         />
                         <ExternalLink className="h-3.5 w-3.5 absolute bottom-1 right-1 bg-black/70 text-white rounded p-0.5" />

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import {
   AdminChatReportRecord,
@@ -39,6 +40,12 @@ interface RawSeries {
   created_at: string;
 }
 
+interface RawSeriesBrief {
+  slug: string;
+  title: string;
+  publisher: string;
+}
+
 interface RawIssue {
   id: string;
   series_id: string;
@@ -49,11 +56,18 @@ interface RawIssue {
   rarity_weight: number;
   cover_url: string | null;
   created_at: string;
+  series: RawSeriesBrief | RawSeriesBrief[] | null;
+}
+
+interface RawIssueFullSeries extends Omit<RawIssue, "series"> {
   series: RawSeries | RawSeries[] | null;
 }
 
 const COLLECTION_SELECT_FIELDS =
   "id, user_id, issue_id, condition, verification_status, photo_url, photo_hash, verification_code, verification_note, verified_at, notes, for_trade, created_at";
+
+const ISSUE_LIST_SELECT =
+  "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(slug, title, publisher)";
 
 const SERIES_VISUALS: Record<
   string,
@@ -72,6 +86,13 @@ const SERIES_VISUALS: Record<
     coverBg: "#F8E7B4",
     coverAccent: "#1E4E79",
   },
+  "megalos-miky": {
+    accentColor: "#B8332A",
+    badgeLabel: "ΜΗΝΙΑΙΟ DISNEY",
+    category: "Disney",
+    coverBg: "#FCE8B2",
+    coverAccent: "#2A6F4E",
+  },
   mplek: {
     accentColor: "#1E4E79",
     badgeLabel: "ΠΕΡΙΠΕΤΕΙΑ",
@@ -79,12 +100,33 @@ const SERIES_VISUALS: Record<
     coverBg: "#F4E5C8",
     coverAccent: "#C83E2B",
   },
+  "megalos-mplek": {
+    accentColor: "#163B5C",
+    badgeLabel: "ΜΗΝΙΑΙΟ ΜΠΛΕΚ",
+    category: "Περιπέτεια",
+    coverBg: "#ECE0CA",
+    coverAccent: "#D99B26",
+  },
   zagkor: {
     accentColor: "#9E2A2B",
     badgeLabel: "BONELLI",
     category: "Bonelli",
     coverBg: "#F6DFB9",
     coverAccent: "#2A6F4E",
+  },
+  peripeteia: {
+    accentColor: "#2A6F4E",
+    badgeLabel: "ΕΒΔΟΜΑΔΙΑΙΑ ΔΡΑΣΗ",
+    category: "Περιπέτεια",
+    coverBg: "#E6EFEA",
+    coverAccent: "#C83E2B",
+  },
+  omprax: {
+    accentColor: "#8C4A1C",
+    badgeLabel: "ΚΛΑΣΙΚΟ ΓΟΥΕΣΤΕΡΝ",
+    category: "Bonelli",
+    coverBg: "#F3E4CC",
+    coverAccent: "#1E4E79",
   },
 };
 
@@ -156,18 +198,27 @@ function mapIssue(raw: RawIssue): IssueItem {
   };
 }
 
-export async function getCurrentUserProfile(): Promise<{
-  id: string;
-  email: string | null;
-  profile: UserProfile | null;
-} | null> {
+/**
+ * Deduplicated per-request auth user lookup (eliminates redundant network RTTs
+ * between layout.tsx and page.tsx Server Components).
+ */
+const getCachedAuthUser = cache(async () => {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  return user;
+});
 
+export const getCurrentUserProfile = cache(async (): Promise<{
+  id: string;
+  email: string | null;
+  profile: UserProfile | null;
+} | null> => {
+  const user = await getCachedAuthUser();
   if (!user) return null;
 
+  const supabase = await createClient();
   const { data: profile } = await supabase
     .from("profiles")
     .select("id, username, avatar_url, role, points, created_at")
@@ -179,74 +230,76 @@ export async function getCurrentUserProfile(): Promise<{
     email: user.email ?? null,
     profile: (profile as UserProfile | null) ?? null,
   };
-}
+});
 
-export async function fetchUserIssueStatuses(): Promise<UserIssueStatusSummary> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export const fetchUserIssueStatuses = cache(
+  async (): Promise<UserIssueStatusSummary> => {
+    const user = await getCachedAuthUser();
+    if (!user) {
+      return {
+        ownedIssueIds: [],
+        wishlistIssueIds: [],
+        verifiedIssueIds: [],
+      };
+    }
 
-  if (!user) {
+    const supabase = await createClient();
+    const [{ data: collections }, { data: wishlists }] = await Promise.all([
+      supabase
+        .from("user_collections")
+        .select("issue_id, verification_status")
+        .eq("user_id", user.id),
+      supabase.from("wishlists").select("issue_id").eq("user_id", user.id),
+    ]);
+
+    const ownedIssueIds = (collections ?? []).map((c) => c.issue_id);
+    const verifiedIssueIds = (collections ?? [])
+      .filter((c) => c.verification_status === "verified")
+      .map((c) => c.issue_id);
+    const wishlistIssueIds = (wishlists ?? []).map((w) => w.issue_id);
+
     return {
-      ownedIssueIds: [],
-      wishlistIssueIds: [],
-      verifiedIssueIds: [],
+      ownedIssueIds,
+      wishlistIssueIds,
+      verifiedIssueIds,
     };
   }
+);
 
-  const [{ data: collections }, { data: wishlists }] = await Promise.all([
-    supabase
-      .from("user_collections")
-      .select("issue_id, verification_status")
-      .eq("user_id", user.id),
-    supabase.from("wishlists").select("issue_id").eq("user_id", user.id),
-  ]);
+export const fetchAllSeriesWithCounts = cache(
+  async (): Promise<SeriesItem[]> => {
+    const supabase = await createClient();
 
-  const ownedIssueIds = (collections ?? []).map((c) => c.issue_id);
-  const verifiedIssueIds = (collections ?? [])
-    .filter((c) => c.verification_status === "verified")
-    .map((c) => c.issue_id);
-  const wishlistIssueIds = (wishlists ?? []).map((w) => w.issue_id);
+    const [{ data: seriesData }, { data: countsData }] = await Promise.all([
+      supabase
+        .from("series")
+        .select(
+          "id, slug, title, publisher, description, start_year, end_year, cover_url, created_at"
+        )
+        .order("start_year", { ascending: true }),
+      supabase.rpc("get_series_issue_counts"),
+    ]);
 
-  return {
-    ownedIssueIds,
-    wishlistIssueIds,
-    verifiedIssueIds,
-  };
-}
+    const counts = new Map<string, number>();
+    for (const row of (countsData ?? []) as {
+      series_id: string;
+      issue_count: number;
+    }[]) {
+      counts.set(row.series_id, Number(row.issue_count));
+    }
 
-export async function fetchAllSeriesWithCounts(): Promise<SeriesItem[]> {
-  const supabase = await createClient();
-
-  const [{ data: seriesData }, { data: issuesData }] = await Promise.all([
-    supabase
-      .from("series")
-      .select(
-        "id, slug, title, publisher, description, start_year, end_year, cover_url, created_at"
-      )
-      .order("start_year", { ascending: true }),
-    supabase.from("issues").select("series_id"),
-  ]);
-
-  const counts = new Map<string, number>();
-  for (const row of issuesData ?? []) {
-    counts.set(row.series_id, (counts.get(row.series_id) ?? 0) + 1);
+    return ((seriesData ?? []) as RawSeries[]).map((s) =>
+      mapSeries(s, counts.get(s.id) ?? 0)
+    );
   }
-
-  return ((seriesData ?? []) as RawSeries[]).map((s) =>
-    mapSeries(s, counts.get(s.id) ?? 0)
-  );
-}
+);
 
 export async function fetchAllIssues(): Promise<IssueItem[]> {
   const supabase = await createClient();
 
   const { data } = await supabase
     .from("issues")
-    .select(
-      "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at)"
-    )
+    .select(ISSUE_LIST_SELECT)
     .order("release_year", { ascending: true })
     .order("issue_number", { ascending: true });
 
@@ -258,9 +311,7 @@ export async function fetchRecentIssues(limit = 6): Promise<IssueItem[]> {
 
   const { data } = await supabase
     .from("issues")
-    .select(
-      "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at)"
-    )
+    .select(ISSUE_LIST_SELECT)
     .order("created_at", { ascending: false })
     .order("rarity_weight", { ascending: false })
     .limit(limit);
@@ -268,161 +319,179 @@ export async function fetchRecentIssues(limit = 6): Promise<IssueItem[]> {
   return ((data ?? []) as unknown as RawIssue[]).map(mapIssue);
 }
 
-export async function fetchSeriesBySlug(slug: string): Promise<{
-  series: SeriesItem | null;
-  issues: IssueItem[];
-}> {
-  const supabase = await createClient();
+export const fetchSeriesBySlug = cache(
+  async (
+    slug: string
+  ): Promise<{
+    series: SeriesItem | null;
+    issues: IssueItem[];
+  }> => {
+    const supabase = await createClient();
 
-  const { data: seriesRaw } = await supabase
-    .from("series")
-    .select(
-      "id, slug, title, publisher, description, start_year, end_year, cover_url, created_at"
-    )
-    .eq("slug", slug)
-    .maybeSingle();
+    const { data: seriesRaw } = await supabase
+      .from("series")
+      .select(
+        "id, slug, title, publisher, description, start_year, end_year, cover_url, created_at"
+      )
+      .eq("slug", slug)
+      .maybeSingle();
 
-  if (!seriesRaw) {
-    return { series: null, issues: [] };
-  }
+    if (!seriesRaw) {
+      return { series: null, issues: [] };
+    }
 
-  const { data: issuesRaw } = await supabase
-    .from("issues")
-    .select(
-      "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at)"
-    )
-    .eq("series_id", seriesRaw.id)
-    .order("issue_number", { ascending: true });
+    const { data: issuesRaw } = await supabase
+      .from("issues")
+      .select(
+        "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at"
+      )
+      .eq("series_id", seriesRaw.id)
+      .order("issue_number", { ascending: true });
 
-  const issues = ((issuesRaw ?? []) as unknown as RawIssue[]).map(mapIssue);
-  const series = mapSeries(seriesRaw as RawSeries, issues.length);
-
-  return { series, issues };
-}
-
-export async function fetchIssueDetail(id: string): Promise<{
-  issue: IssueItem | null;
-  series: SeriesItem | null;
-  relatedIssues: IssueItem[];
-  userCollection: UserCollectionRecord | null;
-  inWishlist: boolean;
-  isAuthenticated: boolean;
-  currentUserId: string | null;
-  currentUsername: string | null;
-  communityPhotos: CommunityVerifiedPhoto[];
-}> {
-  const supabase = await createClient();
-
-  const uuidRegex =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!uuidRegex.test(id)) {
-    return {
-      issue: null,
-      series: null,
-      relatedIssues: [],
-      userCollection: null,
-      inWishlist: false,
-      isAuthenticated: false,
-      currentUserId: null,
-      currentUsername: null,
-      communityPhotos: [],
+    const seriesBrief: RawSeriesBrief = {
+      slug: seriesRaw.slug,
+      title: seriesRaw.title,
+      publisher: seriesRaw.publisher,
     };
+
+    const issues = (issuesRaw ?? []).map((row) =>
+      mapIssue({ ...row, series: seriesBrief })
+    );
+    const series = mapSeries(seriesRaw as RawSeries, issues.length);
+
+    return { series, issues };
   }
+);
 
-  const { data: rawIssue } = await supabase
-    .from("issues")
-    .select(
-      "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at)"
-    )
-    .eq("id", id)
-    .maybeSingle();
+export const fetchIssueDetail = cache(
+  async (
+    id: string
+  ): Promise<{
+    issue: IssueItem | null;
+    series: SeriesItem | null;
+    relatedIssues: IssueItem[];
+    userCollection: UserCollectionRecord | null;
+    inWishlist: boolean;
+    isAuthenticated: boolean;
+    currentUserId: string | null;
+    currentUsername: string | null;
+    communityPhotos: CommunityVerifiedPhoto[];
+  }> => {
+    const uuidRegex =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(id)) {
+      return {
+        issue: null,
+        series: null,
+        relatedIssues: [],
+        userCollection: null,
+        inWishlist: false,
+        isAuthenticated: false,
+        currentUserId: null,
+        currentUsername: null,
+        communityPhotos: [],
+      };
+    }
 
-  if (!rawIssue) {
-    return {
-      issue: null,
-      series: null,
-      relatedIssues: [],
-      userCollection: null,
-      inWishlist: false,
-      isAuthenticated: false,
-      currentUserId: null,
-      currentUsername: null,
-      communityPhotos: [],
-    };
-  }
+    const supabase = await createClient();
+    const { data: rawIssue } = await supabase
+      .from("issues")
+      .select(
+        "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at)"
+      )
+      .eq("id", id)
+      .maybeSingle();
 
-  const typedRaw = rawIssue as unknown as RawIssue;
-  const issue = mapIssue(typedRaw);
-  const rawSeries = Array.isArray(typedRaw.series)
-    ? typedRaw.series[0]
-    : typedRaw.series;
-  const series = rawSeries ? mapSeries(rawSeries) : null;
+    if (!rawIssue) {
+      return {
+        issue: null,
+        series: null,
+        relatedIssues: [],
+        userCollection: null,
+        inWishlist: false,
+        isAuthenticated: false,
+        currentUserId: null,
+        currentUsername: null,
+        communityPhotos: [],
+      };
+    }
 
-  const [{ data: relatedRaw }, { data: authData }, { data: communityRaw }] =
-    await Promise.all([
-      supabase
-        .from("issues")
-        .select(
-          "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at)"
-        )
-        .eq("series_id", issue.series_id)
-        .neq("id", issue.id)
-        .order("issue_number", { ascending: true })
-        .limit(4),
-      supabase.auth.getUser(),
-      supabase.rpc("get_issue_community_photos", { p_issue_id: issue.id }),
-    ]);
+    const typedRaw = rawIssue as unknown as RawIssueFullSeries;
+    const rawSeries = Array.isArray(typedRaw.series)
+      ? typedRaw.series[0]
+      : typedRaw.series;
+    const series = rawSeries ? mapSeries(rawSeries) : null;
+    const seriesBrief: RawSeriesBrief | null = rawSeries
+      ? {
+          slug: rawSeries.slug,
+          title: rawSeries.title,
+          publisher: rawSeries.publisher,
+        }
+      : null;
 
-  const relatedIssues = ((relatedRaw ?? []) as unknown as RawIssue[]).map(
-    mapIssue
-  );
-  const communityPhotos = (communityRaw ?? []) as CommunityVerifiedPhoto[];
+    const issue = mapIssue({ ...typedRaw, series: seriesBrief });
 
-  const user = authData.user;
-  let userCollection: UserCollectionRecord | null = null;
-  let inWishlist = false;
-  let currentUsername: string | null = null;
-
-  if (user) {
-    const [{ data: colData }, { data: wishData }, { data: profileData }] =
+    const [{ data: relatedRaw }, authProfile, { data: communityRaw }] =
       await Promise.all([
+        supabase
+          .from("issues")
+          .select(
+            "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at"
+          )
+          .eq("series_id", issue.series_id)
+          .neq("id", issue.id)
+          .order("issue_number", { ascending: true })
+          .limit(4),
+        getCurrentUserProfile(),
+        supabase.rpc("get_issue_community_photos", { p_issue_id: issue.id }),
+      ]);
+
+    const relatedIssues = (relatedRaw ?? []).map((row) =>
+      mapIssue({ ...row, series: seriesBrief })
+    );
+    const communityPhotos = (communityRaw ?? []) as CommunityVerifiedPhoto[];
+
+    let userCollection: UserCollectionRecord | null = null;
+    let inWishlist = false;
+    let currentUsername: string | null = null;
+
+    if (authProfile) {
+      const [{ data: colData }, { data: wishData }] = await Promise.all([
         supabase
           .from("user_collections")
           .select(COLLECTION_SELECT_FIELDS)
-          .eq("user_id", user.id)
+          .eq("user_id", authProfile.id)
           .eq("issue_id", issue.id)
           .maybeSingle(),
         supabase
           .from("wishlists")
           .select("id")
-          .eq("user_id", user.id)
+          .eq("user_id", authProfile.id)
           .eq("issue_id", issue.id)
-          .maybeSingle(),
-        supabase
-          .from("profiles")
-          .select("username")
-          .eq("id", user.id)
           .maybeSingle(),
       ]);
 
-    userCollection = (colData as UserCollectionRecord | null) ?? null;
-    inWishlist = Boolean(wishData);
-    currentUsername =
-      profileData?.username ?? user.email?.split("@")[0] ?? "Συλλέκτης";
-  }
+      userCollection = (colData as UserCollectionRecord | null) ?? null;
+      inWishlist = Boolean(wishData);
+      currentUsername =
+        authProfile.profile?.username ??
+        authProfile.email?.split("@")[0] ??
+        "Συλλέκτης";
+    }
 
-  return {
-    issue,
-    series,
-    relatedIssues,
-    userCollection,
-    inWishlist,
-    isAuthenticated: Boolean(user),
-    currentUserId: user?.id ?? null,
-    currentUsername,
-    communityPhotos,
-  };
-}
+    return {
+      issue,
+      series,
+      relatedIssues,
+      userCollection,
+      inWishlist,
+      isAuthenticated: Boolean(authProfile),
+      currentUserId: authProfile?.id ?? null,
+      currentUsername,
+      communityPhotos,
+    };
+  }
+);
 
 export async function fetchUserProfileDashboard(): Promise<{
   userId: string;
@@ -434,43 +503,31 @@ export async function fetchUserProfileDashboard(): Promise<{
   seriesProgress: SeriesProgressItem[];
   totalCatalogIssues: number;
 } | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const authProfile = await getCurrentUserProfile();
+  if (!authProfile) return null;
 
-  if (!user) return null;
+  const supabase = await createClient();
 
   const [
-    { data: profileData },
     { data: badgesData },
     { data: collectionRaw },
     { data: wishlistRaw },
     seriesWithCounts,
   ] = await Promise.all([
     supabase
-      .from("profiles")
-      .select("id, username, avatar_url, role, points, created_at")
-      .eq("id", user.id)
-      .maybeSingle(),
-    supabase
       .from("user_badges")
       .select("badge_key")
-      .eq("user_id", user.id)
+      .eq("user_id", authProfile.id)
       .eq("is_active", true),
     supabase
       .from("user_collections")
-      .select(
-        `${COLLECTION_SELECT_FIELDS}, issues:issue_id(id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at))`
-      )
-      .eq("user_id", user.id)
+      .select(`${COLLECTION_SELECT_FIELDS}, issues:issue_id(${ISSUE_LIST_SELECT})`)
+      .eq("user_id", authProfile.id)
       .order("created_at", { ascending: false }),
     supabase
       .from("wishlists")
-      .select(
-        "id, created_at, issues:issue_id(id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at))"
-      )
-      .eq("user_id", user.id)
+      .select(`id, created_at, issues:issue_id(${ISSUE_LIST_SELECT})`)
+      .eq("user_id", authProfile.id)
       .order("created_at", { ascending: false }),
     fetchAllSeriesWithCounts(),
   ]);
@@ -549,9 +606,9 @@ export async function fetchUserProfileDashboard(): Promise<{
   const badges = (badgesData ?? []).map((b) => b.badge_key as BadgeKey);
 
   return {
-    userId: user.id,
-    email: user.email ?? null,
-    profile: (profileData as UserProfile | null) ?? null,
+    userId: authProfile.id,
+    email: authProfile.email,
+    profile: authProfile.profile,
     badges,
     collectionItems,
     wishlistItems,
@@ -692,7 +749,7 @@ export async function fetchPublicCollectorProfile(usernameParam: string): Promis
     { data: tradesRaw },
     { data: verifiedRaw },
     seriesList,
-    { data: authData },
+    currentUser,
   ] = await Promise.all([
     supabase
       .from("user_badges")
@@ -708,7 +765,7 @@ export async function fetchPublicCollectorProfile(usernameParam: string): Promis
     supabase
       .from("public_trade_listings")
       .select(
-        "collection_id, condition, verification_status, photo_url, issues:issue_id(id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at))"
+        `collection_id, condition, verification_status, photo_url, issues:issue_id(${ISSUE_LIST_SELECT})`
       )
       .eq("user_id", profile.id)
       .eq("is_active", true)
@@ -716,13 +773,13 @@ export async function fetchPublicCollectorProfile(usernameParam: string): Promis
     supabase
       .from("verified_issue_photos")
       .select(
-        "collection_id, condition, photo_url, for_trade, verified_at, issues:issue_id(id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at))"
+        `collection_id, condition, photo_url, for_trade, verified_at, issues:issue_id(${ISSUE_LIST_SELECT})`
       )
       .eq("user_id", profile.id)
       .eq("is_active", true)
       .order("verified_at", { ascending: false }),
     fetchAllSeriesWithCounts(),
-    supabase.auth.getUser(),
+    getCachedAuthUser(),
   ]);
 
   const seriesById = new Map(seriesList.map((s) => [s.id, s]));
@@ -776,7 +833,6 @@ export async function fetchPublicCollectorProfile(usernameParam: string): Promis
   for (const row of (verifiedRaw ?? []) as unknown as RawVerifiedJoin[]) {
     const rawIssue = Array.isArray(row.issues) ? row.issues[0] : row.issues;
     if (!rawIssue) continue;
-    // keep seriesById referenced for lint cleanliness
     if (!seriesById.has(rawIssue.series_id)) continue;
     verifiedPhotos.push({
       collection_id: row.collection_id,
@@ -794,7 +850,7 @@ export async function fetchPublicCollectorProfile(usernameParam: string): Promis
     seriesStats,
     tradeItems,
     verifiedPhotos,
-    currentUserId: authData.user?.id ?? null,
+    currentUserId: currentUser?.id ?? null,
   };
 }
 
@@ -887,12 +943,10 @@ export async function fetchChatData(): Promise<{
 export async function fetchUserCatalogSubmissions(): Promise<
   CatalogSubmissionRecord[]
 > {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCachedAuthUser();
   if (!user) return [];
 
+  const supabase = await createClient();
   const { data } = await supabase
     .from("catalog_submissions")
     .select(
@@ -994,39 +1048,34 @@ export async function fetchAdminDashboardData(): Promise<{
     reason: string;
     status: DisputeStatus;
     created_at: string;
-    reporter: { username: string | null } | { username: string | null }[] | null;
-    collection:
-      | {
-          id: string;
-          condition: CollectionCondition;
-          verification_status: VerificationStatus;
-          photo_url: string | null;
-          owner:
-            | { username: string | null }
-            | { username: string | null }[]
-            | null;
-          issue:
-            | {
-                id: string;
-                issue_number: number;
-                title: string;
-                series:
-                  | { title: string }
-                  | { title: string }[]
-                  | null;
-              }
-            | {
-                id: string;
-                issue_number: number;
-                title: string;
-                series:
-                  | { title: string }
-                  | { title: string }[]
-                  | null;
-              }[]
-            | null;
-        }
+    reporter:
+      | { username: string | null }
+      | { username: string | null }[]
       | null;
+    collection: {
+      id: string;
+      condition: CollectionCondition;
+      verification_status: VerificationStatus;
+      photo_url: string | null;
+      owner:
+        | { username: string | null }
+        | { username: string | null }[]
+        | null;
+      issue:
+        | {
+            id: string;
+            issue_number: number;
+            title: string;
+            series: { title: string } | { title: string }[] | null;
+          }
+        | {
+            id: string;
+            issue_number: number;
+            title: string;
+            series: { title: string } | { title: string }[] | null;
+          }[]
+        | null;
+    } | null;
   }
 
   const disputes: AdminDisputeRecord[] = [];
@@ -1062,17 +1111,18 @@ export async function fetchAdminDashboardData(): Promise<{
     reason: string;
     status: "open" | "reviewed" | "dismissed";
     created_at: string;
-    reporter: { username: string | null } | { username: string | null }[] | null;
-    message:
-      | {
-          content: string;
-          author:
-            | { username: string | null }
-            | { username: string | null }[]
-            | null;
-          channel: { name: string } | { name: string }[] | null;
-        }
+    reporter:
+      | { username: string | null }
+      | { username: string | null }[]
       | null;
+    message: {
+      content: string;
+      author:
+        | { username: string | null }
+        | { username: string | null }[]
+        | null;
+      channel: { name: string } | { name: string }[] | null;
+    } | null;
   }
 
   const chatReports: AdminChatReportRecord[] = [];

@@ -89,7 +89,7 @@ export default async function IssuePage({ params }: IssuePageProps) {
         {/* Left: Cover & Quick Valuation */}
         <div className="lg:col-span-4 space-y-4">
           <div className="max-w-xs mx-auto lg:max-w-none shadow-[6px_6px_0px_#26221d] rounded-sm">
-            <ComicCoverPlaceholder issue={issue} size="lg" />
+            <ComicCoverPlaceholder issue={issue} size="lg" priority />
           </div>
 
           <div className="retro-panel rounded-lg p-4 space-y-2.5 max-w-xs mx-auto lg:max-w-none">

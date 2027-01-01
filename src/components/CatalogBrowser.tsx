@@ -6,6 +6,8 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Filter,
   Heart,
   Layers,
@@ -16,6 +18,8 @@ import {
 import { IssueItem, SeriesItem, UserIssueStatusSummary } from "@/types/comics";
 import { ComicCoverPlaceholder } from "@/components/ComicCoverPlaceholder";
 import { RarityBadge } from "@/components/RarityBadge";
+
+const ISSUES_PER_PAGE = 24;
 
 interface CatalogBrowserProps {
   seriesList: SeriesItem[];
@@ -33,6 +37,7 @@ export function CatalogBrowser({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSeries, setSelectedSeries] = useState<string>("all");
   const [selectedYear, setSelectedYear] = useState<string>("all");
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const ownedSet = useMemo(
     () => new Set(userStatuses.ownedIssueIds),
@@ -56,6 +61,22 @@ export function CatalogBrowser({
     setSearchQuery("");
     setSelectedSeries("all");
     setSelectedYear("all");
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
+
+  const handleSeriesChange = (value: string) => {
+    setSelectedSeries(value);
+    setCurrentPage(1);
+  };
+
+  const handleYearChange = (value: string) => {
+    setSelectedYear(value);
+    setCurrentPage(1);
   };
 
   const filteredIssues = useMemo(() => {
@@ -85,6 +106,34 @@ export function CatalogBrowser({
     });
   }, [issuesList, searchQuery, selectedSeries, selectedYear]);
 
+  const totalCountsBySeries = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const issue of issuesList) {
+      map.set(issue.seriesSlug, (map.get(issue.seriesSlug) ?? 0) + 1);
+    }
+    return map;
+  }, [issuesList]);
+
+  const matchingCountsBySeries = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const issue of filteredIssues) {
+      map.set(issue.seriesSlug, (map.get(issue.seriesSlug) ?? 0) + 1);
+    }
+    return map;
+  }, [filteredIssues]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredIssues.length / ISSUES_PER_PAGE)
+  );
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safePage - 1) * ISSUES_PER_PAGE;
+  const paginatedIssues = useMemo(
+    () =>
+      filteredIssues.slice(pageStartIndex, pageStartIndex + ISSUES_PER_PAGE),
+    [filteredIssues, pageStartIndex]
+  );
+
   const filteredSeries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
@@ -93,12 +142,9 @@ export function CatalogBrowser({
         return false;
       }
       if (selectedYear !== "all") {
-        const hasIssueInYear = issuesList.some(
-          (i) =>
-            i.seriesSlug === series.slug &&
-            String(i.release_year) === selectedYear
-        );
-        if (!hasIssueInYear) return false;
+        if ((matchingCountsBySeries.get(series.slug) ?? 0) === 0) {
+          return false;
+        }
       }
       if (!q) return true;
 
@@ -107,16 +153,14 @@ export function CatalogBrowser({
         series.publisher.toLowerCase().includes(q) ||
         series.category.toLowerCase().includes(q);
 
-      const matchesAnyIssue = filteredIssues.some(
-        (i) => i.seriesSlug === series.slug
-      );
+      const matchesAnyIssue =
+        (matchingCountsBySeries.get(series.slug) ?? 0) > 0;
 
       return matchesSeriesMeta || matchesAnyIssue;
     });
   }, [
     seriesList,
-    issuesList,
-    filteredIssues,
+    matchingCountsBySeries,
     searchQuery,
     selectedSeries,
     selectedYear,
@@ -137,7 +181,7 @@ export function CatalogBrowser({
               id="catalog-search"
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Αναζήτηση (π.χ. Μίκυ Μάους, #1, 1970, Χέλινγκεν)..."
               className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-10 pr-4 py-2.5 text-sm text-[#1b1917] placeholder:text-[#7c7366] focus:outline-none focus:ring-2 focus:ring-[#c83e2b]"
             />
@@ -152,7 +196,7 @@ export function CatalogBrowser({
             <select
               id="series-filter"
               value={selectedSeries}
-              onChange={(e) => setSelectedSeries(e.target.value)}
+              onChange={(e) => handleSeriesChange(e.target.value)}
               className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-3 py-2.5 text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
             >
               <option value="all">Όλες οι σειρές</option>
@@ -173,7 +217,7 @@ export function CatalogBrowser({
             <select
               id="year-filter"
               value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
+              onChange={(e) => handleYearChange(e.target.value)}
               className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-3 py-2.5 text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
             >
               <option value="all">Όλα τα έτη</option>
@@ -194,7 +238,7 @@ export function CatalogBrowser({
             </span>
             <button
               type="button"
-              onClick={() => setSelectedSeries("all")}
+              onClick={() => handleSeriesChange("all")}
               className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
                 selectedSeries === "all"
                   ? "bg-[#26221d] text-[#faf6ee] border-[#26221d]"
@@ -207,7 +251,7 @@ export function CatalogBrowser({
               <button
                 key={series.id}
                 type="button"
-                onClick={() => setSelectedSeries(series.slug)}
+                onClick={() => handleSeriesChange(series.slug)}
                 className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
                   selectedSeries === series.slug
                     ? "bg-[#c83e2b] text-[#fffdf8] border-[#26221d]"
@@ -251,12 +295,8 @@ export function CatalogBrowser({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {filteredSeries.map((series) => {
-              const matchingCount = filteredIssues.filter(
-                (i) => i.seriesSlug === series.slug
-              ).length;
-              const totalCount = issuesList.filter(
-                (i) => i.seriesSlug === series.slug
-              ).length;
+              const matchingCount = matchingCountsBySeries.get(series.slug) ?? 0;
+              const totalCount = totalCountsBySeries.get(series.slug) ?? 0;
 
               return (
                 <Link
@@ -307,13 +347,20 @@ export function CatalogBrowser({
 
       {/* Matching Issues Grid */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#1b1917]">
             Τεύχη Καταλόγου{" "}
             <span className="font-mono-retro text-sm font-bold text-[#5c554b]">
               ({filteredIssues.length})
             </span>
           </h2>
+          {filteredIssues.length > ISSUES_PER_PAGE && (
+            <span className="font-mono-retro text-xs font-bold text-[#5c554b]">
+              Εμφάνιση {pageStartIndex + 1}–
+              {Math.min(pageStartIndex + ISSUES_PER_PAGE, filteredIssues.length)}{" "}
+              από {filteredIssues.length} • Σελίδα {safePage}/{totalPages}
+            </span>
+          )}
         </div>
 
         {filteredIssues.length === 0 ? (
@@ -335,8 +382,9 @@ export function CatalogBrowser({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-5">
-            {filteredIssues.map((issue) => {
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-5">
+              {paginatedIssues.map((issue) => {
               const isOwned = ownedSet.has(issue.id);
               const isVerified = verifiedSet.has(issue.id);
               const isWishlist = wishlistSet.has(issue.id);
@@ -408,6 +456,64 @@ export function CatalogBrowser({
                 </Link>
               );
             })}
+            </div>
+
+            {totalPages > 1 && (
+              <nav
+                aria-label="Σελιδοποίηση καταλόγου"
+                className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#dfd4c0]"
+              >
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  <span>Προηγούμενη</span>
+                </button>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                    .filter(
+                      (pageNum) =>
+                        pageNum === 1 ||
+                        pageNum === totalPages ||
+                        Math.abs(pageNum - safePage) <= 2
+                    )
+                    .map((pageNum, idx, arr) => (
+                      <span key={pageNum} className="inline-flex items-center gap-1.5">
+                        {idx > 0 && pageNum - arr[idx - 1] > 1 && (
+                          <span className="px-1 text-xs text-[#5c554b]">…</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage(pageNum)}
+                          className={`min-w-[32px] h-8 rounded-md border font-mono-retro text-xs font-bold cursor-pointer transition-colors ${
+                            pageNum === safePage
+                              ? "bg-[#26221d] text-[#faf6ee] border-[#26221d]"
+                              : "bg-[#fffdf8] text-[#1b1917] border-[#c4b7a3] hover:border-[#26221d]"
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      </span>
+                    ))}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() =>
+                    setCurrentPage((p) => Math.min(totalPages, p + 1))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md border-2 border-[#26221d] bg-[#fffdf8] hover:bg-[#f2eadb] disabled:opacity-45 px-3 py-1.5 text-xs font-bold text-[#1b1917] cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <span>Επόμενη</span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </nav>
+            )}
           </div>
         )}
       </section>

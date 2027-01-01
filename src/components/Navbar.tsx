@@ -53,7 +53,12 @@ export function Navbar({ initialUser }: NavbarProps) {
     const supabase = createClient();
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === "INITIAL_SESSION") {
+        // SSR already provided initialUser; skip redundant client profiles fetch
+        return;
+      }
+
       if (!session?.user) {
         setUser(null);
         return;
@@ -107,7 +112,7 @@ export function Navbar({ initialUser }: NavbarProps) {
     user?.username ?? user?.email?.split("@")[0] ?? "Συλλέκτης";
 
   return (
-    <header className="sticky top-0 z-40 bg-[#faf6ee]/95 backdrop-blur border-b-2 border-[#26221d]">
+    <header className="sticky top-0 z-40 bg-[#faf6ee] border-b-2 border-[#26221d]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between gap-4">
           {/* Brand */}

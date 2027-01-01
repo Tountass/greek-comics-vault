@@ -51,6 +51,10 @@ export function CommunityPhotosGallery({
                   <img
                     src={item.photo_url}
                     alt={`Αντίτυπο του ${item.username}`}
+                    width={80}
+                    height={96}
+                    loading="lazy"
+                    decoding="async"
                     className="h-24 w-20 object-cover rounded border-2 border-[#26221d] bg-[#f2eadb]"
                   />
                   <span className="absolute bottom-1 right-1 rounded bg-black/70 p-0.5 text-white opacity-80 group-hover:opacity-100">

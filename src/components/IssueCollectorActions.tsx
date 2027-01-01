@@ -711,6 +711,10 @@ export function IssueCollectorActions({
             <img
               src={collection.photo_url}
               alt={`Φωτογραφία επιβεβαίωσης ${issueLabel}`}
+              width={80}
+              height={96}
+              loading="lazy"
+              decoding="async"
               className="h-24 w-20 object-cover rounded border border-[#26221d] shrink-0 bg-[#f2eadb]"
             />
             <div className="flex-1 min-w-0 space-y-1.5">
