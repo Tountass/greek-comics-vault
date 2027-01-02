@@ -17,7 +17,8 @@ export const metadata: Metadata = {
 };
 
 export default function CopyrightPage() {
-  const contactEmail = process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || null;
+  const contactEmail =
+    process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || "dhm.tountas@gmail.com";
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
@@ -146,27 +147,12 @@ export default function CopyrightPage() {
               <p className="font-bold text-[#1b1917]">
                 Επικοινωνία για θέματα Copyright / DMCA:
               </p>
-              {contactEmail ? (
-                <a
-                  href={`mailto:${contactEmail}?subject=Copyright%20%2F%20Takedown%20Request%20-%20Greek%20Comics%20Vault`}
-                  className="font-mono-retro font-bold text-[#1e4e79] hover:text-[#c83e2b] underline"
-                >
-                  {contactEmail}
-                </a>
-              ) : (
-                <p className="text-[#5c554b]">
-                  Μέσω της φόρμας επικοινωνίας/διαχείρισης ή του αποθετηρίου{" "}
-                  <a
-                    href="https://github.com/Tountass/greek-comics-vault/issues"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-bold text-[#1e4e79] hover:text-[#c83e2b] underline"
-                  >
-                    GitHub Issues
-                  </a>{" "}
-                  (ή ορίζοντας <code>NEXT_PUBLIC_CONTACT_EMAIL</code>).
-                </p>
-              )}
+              <a
+                href={`mailto:${contactEmail}?subject=Copyright%20%2F%20Takedown%20Request%20-%20Greek%20Comics%20Vault`}
+                className="font-mono-retro font-bold text-[#1e4e79] hover:text-[#c83e2b] underline"
+              >
+                {contactEmail}
+              </a>
             </div>
           </div>
         </div>
@@ -189,8 +175,15 @@ export default function CopyrightPage() {
           We <strong>never host or link to full comic scans</strong> for reading
           or download. Only low-resolution cover thumbnails (max 400px wide) are
           displayed strictly for bibliographic identification and collection
-          tracking. If you are a rights holder or original scanner and wish to
-          request prompt removal of any thumbnail or entry, please contact us
+          tracking. If you are a rights holder or original image creator and
+          wish to request prompt removal of any thumbnail or entry, please
+          contact{" "}
+          <a
+            href={`mailto:${contactEmail}?subject=Copyright%20%2F%20DMCA%20Takedown%20Request%20-%20Greek%20Comics%20Vault`}
+            className="font-mono-retro font-bold text-[#1e4e79] hover:text-[#c83e2b] underline"
+          >
+            {contactEmail}
+          </a>{" "}
           with the exact URL(s); valid takedown requests are honored within{" "}
           <strong>48 hours</strong>.
         </p>
