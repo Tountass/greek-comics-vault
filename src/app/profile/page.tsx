@@ -1,7 +1,11 @@
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { fetchUserProfileDashboard } from "@/lib/supabase/queries";
-import { ProfileDashboard } from "@/components/ProfileDashboard";
+import {
+  ProfileDashboard,
+  ProfileSortOption,
+  ProfileTab,
+} from "@/components/ProfileDashboard";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +15,30 @@ export const metadata: Metadata = {
     "Στατιστικά συλλογής, ποσοστό ολοκλήρωσης ανά σειρά, Wishlist και τεύχη προς ανταλλαγή.",
 };
 
-export default async function ProfilePage() {
-  const dashboard = await fetchUserProfileDashboard();
+interface ProfilePageProps {
+  searchParams: Promise<{
+    tab?: string;
+    series?: string;
+    sort?: string;
+    q?: string;
+  }>;
+}
+
+const VALID_TABS = new Set<ProfileTab>(["collection", "wishlist", "trade"]);
+const VALID_SORTS = new Set<ProfileSortOption>([
+  "date_desc",
+  "date_asc",
+  "issue_asc",
+  "issue_desc",
+  "rarity_desc",
+  "rarity_asc",
+]);
+
+export default async function ProfilePage({ searchParams }: ProfilePageProps) {
+  const [dashboard, params] = await Promise.all([
+    fetchUserProfileDashboard(),
+    searchParams,
+  ]);
 
   if (!dashboard) {
     redirect("/login?next=/profile");
@@ -30,6 +56,19 @@ export default async function ProfilePage() {
       })
     : "Πρόσφατα";
 
+  const initialTab: ProfileTab =
+    params.tab && VALID_TABS.has(params.tab as ProfileTab)
+      ? (params.tab as ProfileTab)
+      : "collection";
+
+  const initialSort: ProfileSortOption =
+    params.sort && VALID_SORTS.has(params.sort as ProfileSortOption)
+      ? (params.sort as ProfileSortOption)
+      : "date_desc";
+
+  const initialSeries = (params.series ?? "all").trim() || "all";
+  const initialQuery = (params.q ?? "").trim();
+
   return (
     <ProfileDashboard
       username={username}
@@ -42,6 +81,10 @@ export default async function ProfilePage() {
       initialWishlist={dashboard.wishlistItems}
       seriesProgress={dashboard.seriesProgress}
       totalCatalogIssues={dashboard.totalCatalogIssues}
+      initialTab={initialTab}
+      initialSeries={initialSeries}
+      initialSort={initialSort}
+      initialQuery={initialQuery}
     />
   );
 }

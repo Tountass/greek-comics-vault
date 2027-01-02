@@ -300,6 +300,22 @@ export const fetchAllSeriesWithCounts = cache(
   }
 );
 
+export type CatalogSortOption =
+  | "default"
+  | "issue_asc"
+  | "issue_desc"
+  | "rarity_desc"
+  | "rarity_asc"
+  | "year_asc"
+  | "year_desc";
+
+export type RarityFilterOption =
+  | "all"
+  | "very_rare"
+  | "rare"
+  | "uncommon"
+  | "common";
+
 export interface PaginatedIssuesResult {
   issues: IssueItem[];
   totalCount: number;
@@ -315,6 +331,10 @@ export interface FetchIssuesPageParams {
   year?: number | null;
   search?: string | null;
   matchingSeriesIds?: string[];
+  rarity?: RarityFilterOption;
+  minIssue?: number | null;
+  maxIssue?: number | null;
+  sort?: CatalogSortOption;
   sortOrder?: "asc" | "desc";
 }
 
@@ -338,12 +358,80 @@ export const fetchDistinctIssueYears = cache(
   }
 );
 
+export const fetchSeriesIssueBounds = cache(
+  async (
+    seriesId: string
+  ): Promise<{ minNumber: number; maxNumber: number }> => {
+    const supabase = await createClient();
+    const [{ data: minRow }, { data: maxRow }] = await Promise.all([
+      supabase
+        .from("issues")
+        .select("issue_number")
+        .eq("series_id", seriesId)
+        .order("issue_number", { ascending: true, nullsFirst: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("issues")
+        .select("issue_number")
+        .eq("series_id", seriesId)
+        .order("issue_number", { ascending: false, nullsFirst: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    return {
+      minNumber: minRow?.issue_number ?? 1,
+      maxNumber: maxRow?.issue_number ?? 1,
+    };
+  }
+);
+
+export async function findIssuePageInSeries(
+  seriesId: string,
+  targetIssueNumber: number,
+  pageSize = 24,
+  sort: CatalogSortOption = "issue_asc"
+): Promise<{ found: boolean; page: number }> {
+  if (!Number.isInteger(targetIssueNumber) || targetIssueNumber <= 0) {
+    return { found: false, page: 1 };
+  }
+
+  const supabase = await createClient();
+  const { data: exact } = await supabase
+    .from("issues")
+    .select("id, issue_number")
+    .eq("series_id", seriesId)
+    .eq("issue_number", targetIssueNumber)
+    .maybeSingle();
+
+  if (!exact) {
+    return { found: false, page: 1 };
+  }
+
+  // Count how many issues precede targetIssueNumber in issue_asc / issue_desc order
+  const isDesc = sort === "issue_desc";
+  const countQuery = supabase
+    .from("issues")
+    .select("id", { count: "exact", head: true })
+    .eq("series_id", seriesId);
+
+  const { count } = isDesc
+    ? await countQuery.gt("issue_number", targetIssueNumber)
+    : await countQuery.lt("issue_number", targetIssueNumber);
+
+  const position = count ?? 0;
+  return {
+    found: true,
+    page: Math.floor(position / pageSize) + 1,
+  };
+}
+
 export async function fetchCatalogIssuesPage(
   params: FetchIssuesPageParams = {}
 ): Promise<PaginatedIssuesResult> {
   const pageSize = Math.max(1, Math.min(100, params.pageSize ?? 24));
   const requestedPage = Math.max(1, Math.floor(params.page ?? 1));
-  const ascending = params.sortOrder !== "desc";
 
   const supabase = await createClient();
   let query = supabase
@@ -356,6 +444,31 @@ export async function fetchCatalogIssuesPage(
 
   if (params.year && Number.isFinite(params.year)) {
     query = query.eq("release_year", params.year);
+  }
+
+  if (params.minIssue && Number.isFinite(params.minIssue)) {
+    query = query.gte("issue_number", params.minIssue);
+  }
+
+  if (params.maxIssue && Number.isFinite(params.maxIssue)) {
+    query = query.lte("issue_number", params.maxIssue);
+  }
+
+  if (params.rarity && params.rarity !== "all") {
+    switch (params.rarity) {
+      case "very_rare":
+        query = query.gte("rarity_weight", 5);
+        break;
+      case "rare":
+        query = query.eq("rarity_weight", 4);
+        break;
+      case "uncommon":
+        query = query.in("rarity_weight", [2, 3]);
+        break;
+      case "common":
+        query = query.lte("rarity_weight", 1);
+        break;
+    }
   }
 
   const rawSearch = params.search?.trim() ?? "";
@@ -390,12 +503,58 @@ export async function fetchCatalogIssuesPage(
     }
   }
 
-  if (params.seriesId) {
-    query = query.order("issue_number", { ascending });
-  } else {
-    query = query
-      .order("release_year", { ascending })
-      .order("issue_number", { ascending });
+  // Deterministic ordering with explicit tie-breakers & nullsFirst: false
+  const effectiveSort: CatalogSortOption =
+    params.sort && params.sort !== "default"
+      ? params.sort
+      : params.seriesId
+      ? params.sortOrder === "desc"
+        ? "issue_desc"
+        : "issue_asc"
+      : params.sortOrder === "desc"
+      ? "year_desc"
+      : "year_asc";
+
+  switch (effectiveSort) {
+    case "rarity_desc":
+      query = query
+        .order("rarity_weight", { ascending: false, nullsFirst: false })
+        .order("issue_number", { ascending: true, nullsFirst: false })
+        .order("title", { ascending: true, nullsFirst: false })
+        .order("id", { ascending: true });
+      break;
+    case "rarity_asc":
+      query = query
+        .order("rarity_weight", { ascending: true, nullsFirst: false })
+        .order("issue_number", { ascending: true, nullsFirst: false })
+        .order("title", { ascending: true, nullsFirst: false })
+        .order("id", { ascending: true });
+      break;
+    case "issue_desc":
+      query = query
+        .order("issue_number", { ascending: false, nullsFirst: false })
+        .order("release_year", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: true });
+      break;
+    case "issue_asc":
+      query = query
+        .order("issue_number", { ascending: true, nullsFirst: false })
+        .order("release_year", { ascending: true, nullsFirst: false })
+        .order("id", { ascending: true });
+      break;
+    case "year_desc":
+      query = query
+        .order("release_year", { ascending: false, nullsFirst: false })
+        .order("issue_number", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: true });
+      break;
+    case "year_asc":
+    default:
+      query = query
+        .order("release_year", { ascending: true, nullsFirst: false })
+        .order("issue_number", { ascending: true, nullsFirst: false })
+        .order("id", { ascending: true });
+      break;
   }
 
   const from = (requestedPage - 1) * pageSize;

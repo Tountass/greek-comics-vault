@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  ArrowUpDown,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -16,8 +17,13 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import { IssueItem, SeriesItem, UserIssueStatusSummary } from "@/types/comics";
+import type {
+  CatalogSortOption,
+  RarityFilterOption,
+} from "@/lib/supabase/queries";
 import { ComicCoverPlaceholder } from "@/components/ComicCoverPlaceholder";
 import { RarityBadge } from "@/components/RarityBadge";
 
@@ -32,6 +38,8 @@ interface CatalogBrowserProps {
   initialQuery: string;
   initialSeries: string;
   initialYear: string;
+  initialRarity: RarityFilterOption;
+  initialSort: CatalogSortOption;
   userStatuses: UserIssueStatusSummary;
 }
 
@@ -46,6 +54,8 @@ export function CatalogBrowser({
   initialQuery,
   initialSeries,
   initialYear,
+  initialRarity,
+  initialSort,
   userStatuses,
 }: CatalogBrowserProps) {
   const router = useRouter();
@@ -72,23 +82,31 @@ export function CatalogBrowser({
   const hasFilters =
     initialQuery !== "" ||
     initialSeries !== "all" ||
-    initialYear !== "all";
+    initialYear !== "all" ||
+    initialRarity !== "all" ||
+    initialSort !== "default";
 
   const navigateWithParams = (next: {
     q?: string;
     series?: string;
     year?: string;
+    rarity?: RarityFilterOption;
+    sort?: CatalogSortOption;
     page?: number;
   }) => {
     const q = (next.q ?? searchInput).trim();
     const series = next.series ?? initialSeries;
     const year = next.year ?? initialYear;
+    const rarity = next.rarity ?? initialRarity;
+    const sort = next.sort ?? initialSort;
     const page = next.page ?? 1;
 
     const sp = new URLSearchParams();
     if (q) sp.set("q", q);
     if (series && series !== "all") sp.set("series", series);
     if (year && year !== "all") sp.set("year", year);
+    if (rarity && rarity !== "all") sp.set("rarity", rarity);
+    if (sort && sort !== "default") sp.set("sort", sort);
     if (page > 1) sp.set("page", String(page));
 
     const qs = sp.toString();
@@ -139,14 +157,14 @@ export function CatalogBrowser({
 
   return (
     <div className="space-y-10">
-      {/* Search & Filter Toolbar */}
+      {/* Search, Filter & Sort Toolbar */}
       <div className="retro-card rounded-xl p-5 sm:p-6 bg-[#fffdf8] space-y-4">
         <form
           onSubmit={handleSearchSubmit}
           className="grid grid-cols-1 md:grid-cols-12 gap-3"
         >
           {/* Search Bar */}
-          <div className="md:col-span-6 relative">
+          <div className="md:col-span-4 relative">
             <label htmlFor="catalog-search" className="sr-only">
               Αναζήτηση στον κατάλογο
             </label>
@@ -156,7 +174,7 @@ export function CatalogBrowser({
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Αναζήτηση (π.χ. Μίκυ Μάους, #1, 1970, Μπλεκ)..."
+              placeholder="Αναζήτηση (Μίκυ, #1, 1970)..."
               className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-10 pr-9 py-2.5 text-sm text-[#1b1917] placeholder:text-[#7c7366] focus:outline-none focus:ring-2 focus:ring-[#c83e2b]"
             />
             {isPending && (
@@ -165,11 +183,11 @@ export function CatalogBrowser({
           </div>
 
           {/* Series Select */}
-          <div className="md:col-span-3 relative">
+          <div className="md:col-span-2 relative">
             <label htmlFor="series-filter" className="sr-only">
               Φίλτρο ανά σειρά
             </label>
-            <Filter className="h-4 w-4 text-[#5c554b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Filter className="h-3.5 w-3.5 text-[#5c554b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               id="series-filter"
               value={initialSeries}
@@ -180,7 +198,7 @@ export function CatalogBrowser({
                   page: 1,
                 })
               }
-              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-3 py-2.5 text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
+              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-8 pr-2 py-2.5 text-xs sm:text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
             >
               <option value="all">Όλες οι σειρές</option>
               {seriesList.map((series) => (
@@ -192,18 +210,18 @@ export function CatalogBrowser({
           </div>
 
           {/* Year Select */}
-          <div className="md:col-span-3 relative">
+          <div className="md:col-span-2 relative">
             <label htmlFor="year-filter" className="sr-only">
               Φίλτρο ανά έτος
             </label>
-            <Calendar className="h-4 w-4 text-[#5c554b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Calendar className="h-3.5 w-3.5 text-[#5c554b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               id="year-filter"
               value={initialYear}
               onChange={(e) =>
                 navigateWithParams({ year: e.target.value, page: 1 })
               }
-              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-3 py-2.5 text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
+              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-8 pr-2 py-2.5 text-xs sm:text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
             >
               <option value="all">Όλα τα έτη</option>
               {years.map((year) => (
@@ -211,6 +229,57 @@ export function CatalogBrowser({
                   Έτος {year}
                 </option>
               ))}
+            </select>
+          </div>
+
+          {/* Rarity Filter Select */}
+          <div className="md:col-span-2 relative">
+            <label htmlFor="rarity-filter" className="sr-only">
+              Φίλτρο σπανιότητας
+            </label>
+            <Sparkles className="h-3.5 w-3.5 text-[#5c554b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              id="rarity-filter"
+              value={initialRarity}
+              onChange={(e) =>
+                navigateWithParams({
+                  rarity: e.target.value as RarityFilterOption,
+                  page: 1,
+                })
+              }
+              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-8 pr-2 py-2.5 text-xs sm:text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
+            >
+              <option value="all">Όλες οι σπανιότητες</option>
+              <option value="very_rare">Πολύ Σπάνιο (5)</option>
+              <option value="rare">Σπάνιο (4)</option>
+              <option value="uncommon">Ασυνήθιστο (2–3)</option>
+              <option value="common">Κοινό (1)</option>
+            </select>
+          </div>
+
+          {/* Sort Select */}
+          <div className="md:col-span-2 relative">
+            <label htmlFor="catalog-sort" className="sr-only">
+              Ταξινόμηση καταλόγου
+            </label>
+            <ArrowUpDown className="h-3.5 w-3.5 text-[#5c554b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              id="catalog-sort"
+              value={initialSort}
+              onChange={(e) =>
+                navigateWithParams({
+                  sort: e.target.value as CatalogSortOption,
+                  page: 1,
+                })
+              }
+              className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-8 pr-2 py-2.5 text-xs sm:text-sm font-semibold text-[#1b1917] focus:outline-none focus:ring-2 focus:ring-[#c83e2b] cursor-pointer"
+            >
+              <option value="default">Έτος / Τεύχος ↑</option>
+              <option value="year_desc">Έτος / Τεύχος ↓</option>
+              <option value="rarity_desc">Σπανιότητα: Πιο Σπάνιο</option>
+              <option value="rarity_asc">Σπανιότητα: Πιο Κοινό</option>
+              <option value="issue_asc">Τεύχος # ↑</option>
+              <option value="issue_desc">Τεύχος # ↓</option>
             </select>
           </div>
         </form>
@@ -331,7 +400,7 @@ export function CatalogBrowser({
         )}
       </section>
 
-      {/* Matching Issues Grid (Server-Side Paginated) */}
+      {/* Matching Issues Grid (Server-Side Paginated & Sorted) */}
       <section
         className={`space-y-4 transition-opacity ${
           isPending ? "opacity-65" : "opacity-100"
@@ -360,8 +429,8 @@ export function CatalogBrowser({
               Δεν βρέθηκαν τεύχη
             </p>
             <p className="text-sm text-[#5c554b]">
-              Δοκίμασε διαφορετική λέξη-κλειδί ή καθάρισε τα φίλτρα σειράς και
-              έτους.
+              Δοκίμασε διαφορετική λέξη-κλειδί ή καθάρισε τα φίλτρα σειράς,
+              έτους και σπανιότητας.
             </p>
             <button
               type="button"

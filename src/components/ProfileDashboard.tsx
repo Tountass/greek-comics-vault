@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  ArrowUpDown,
   Award,
   BookMarked,
   Camera,
@@ -12,10 +13,13 @@ import {
   CheckSquare,
   Clock,
   ExternalLink,
+  Filter,
   Heart,
   Library,
   Loader2,
   Repeat,
+  RotateCcw,
+  Search,
   ShieldCheck,
   Trash2,
   Trophy,
@@ -24,6 +28,7 @@ import {
 import {
   BadgeKey,
   CONDITION_OPTIONS,
+  IssueItem,
   ProfileCollectionItem,
   ProfileWishlistItem,
   SeriesProgressItem,
@@ -36,7 +41,15 @@ import { ComicCoverPlaceholder } from "@/components/ComicCoverPlaceholder";
 import { RarityBadge } from "@/components/RarityBadge";
 import { createClient } from "@/lib/supabase/client";
 
-type ProfileTab = "collection" | "wishlist" | "trade";
+export type ProfileTab = "collection" | "wishlist" | "trade";
+
+export type ProfileSortOption =
+  | "date_desc"
+  | "date_asc"
+  | "issue_asc"
+  | "issue_desc"
+  | "rarity_desc"
+  | "rarity_asc";
 
 interface ProfileDashboardProps {
   username: string;
@@ -49,6 +62,10 @@ interface ProfileDashboardProps {
   initialWishlist: ProfileWishlistItem[];
   seriesProgress: SeriesProgressItem[];
   totalCatalogIssues: number;
+  initialTab?: ProfileTab;
+  initialSeries?: string;
+  initialSort?: ProfileSortOption;
+  initialQuery?: string;
 }
 
 function getVerificationStyle(status: VerificationStatus): string {
@@ -62,6 +79,88 @@ function getVerificationStyle(status: VerificationStatus): string {
   }
 }
 
+/**
+ * Deterministic comparator with safe null handling and tie-breakers.
+ * Missing numeric values always sort cleanly at the end rather than causing NaN/flicker.
+ */
+function compareWithSort(
+  a: { issue: IssueItem; addedAt: string | null },
+  b: { issue: IssueItem; addedAt: string | null },
+  sort: ProfileSortOption
+): number {
+  const safeNumAsc = (v: number | null | undefined) =>
+    typeof v === "number" && Number.isFinite(v) ? v : Number.MAX_SAFE_INTEGER;
+  const safeNumDesc = (v: number | null | undefined) =>
+    typeof v === "number" && Number.isFinite(v) ? v : -1;
+  const safeDateMs = (iso: string | null | undefined) => {
+    if (!iso) return 0;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : 0;
+  };
+
+  const tieBreak = () => {
+    const seriesCmp = (a.issue.seriesTitle ?? "").localeCompare(
+      b.issue.seriesTitle ?? "",
+      "el"
+    );
+    if (seriesCmp !== 0) return seriesCmp;
+    const numCmp =
+      safeNumAsc(a.issue.issue_number) - safeNumAsc(b.issue.issue_number);
+    if (numCmp !== 0) return numCmp;
+    const titleCmp = (a.issue.title ?? "").localeCompare(
+      b.issue.title ?? "",
+      "el"
+    );
+    if (titleCmp !== 0) return titleCmp;
+    return a.issue.id.localeCompare(b.issue.id);
+  };
+
+  switch (sort) {
+    case "issue_asc": {
+      const diff =
+        safeNumAsc(a.issue.issue_number) - safeNumAsc(b.issue.issue_number);
+      return diff !== 0 ? diff : tieBreak();
+    }
+    case "issue_desc": {
+      const diff =
+        safeNumDesc(b.issue.issue_number) - safeNumDesc(a.issue.issue_number);
+      return diff !== 0 ? diff : tieBreak();
+    }
+    case "rarity_desc": {
+      const diff =
+        safeNumDesc(b.issue.rarity_weight) - safeNumDesc(a.issue.rarity_weight);
+      return diff !== 0 ? diff : tieBreak();
+    }
+    case "rarity_asc": {
+      const diff =
+        safeNumAsc(a.issue.rarity_weight) - safeNumAsc(b.issue.rarity_weight);
+      return diff !== 0 ? diff : tieBreak();
+    }
+    case "date_asc": {
+      const diff = safeDateMs(a.addedAt) - safeDateMs(b.addedAt);
+      return diff !== 0 ? diff : tieBreak();
+    }
+    case "date_desc":
+    default: {
+      const diff = safeDateMs(b.addedAt) - safeDateMs(a.addedAt);
+      return diff !== 0 ? diff : tieBreak();
+    }
+  }
+}
+
+function matchesProfileSearch(issue: IssueItem, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const numClean = q.replace(/^#/, "");
+  return (
+    issue.title.toLowerCase().includes(q) ||
+    issue.seriesTitle.toLowerCase().includes(q) ||
+    String(issue.issue_number).includes(numClean) ||
+    `#${issue.issue_number}`.includes(q) ||
+    String(issue.release_year).includes(q)
+  );
+}
+
 export function ProfileDashboard({
   username,
   email,
@@ -73,25 +172,129 @@ export function ProfileDashboard({
   initialWishlist,
   seriesProgress,
   totalCatalogIssues,
+  initialTab = "collection",
+  initialSeries = "all",
+  initialSort = "date_desc",
+  initialQuery = "",
 }: ProfileDashboardProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<ProfileTab>("collection");
+  const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab);
+  const [selectedSeries, setSelectedSeries] = useState<string>(initialSeries);
+  const [sortBy, setSortBy] = useState<ProfileSortOption>(initialSort);
+  const [searchQuery, setSearchQuery] = useState<string>(initialQuery);
+
   const [collectionItems, setCollectionItems] = useState(initialCollection);
   const [wishlistItems, setWishlistItems] = useState(initialWishlist);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const tradeItems = collectionItems.filter((item) => item.record.for_trade);
-  const verifiedCount = collectionItems.filter(
-    (item) => item.record.verification_status === "verified"
-  ).length;
-  const pendingCount = collectionItems.filter(
-    (item) => item.record.verification_status === "pending"
-  ).length;
+  // Sync filter/sort/tab state cleanly to URL query without triggering server reload
+  useEffect(() => {
+    const sp = new URLSearchParams();
+    if (activeTab !== "collection") sp.set("tab", activeTab);
+    if (selectedSeries !== "all") sp.set("series", selectedSeries);
+    if (sortBy !== "date_desc") sp.set("sort", sortBy);
+    if (searchQuery.trim()) sp.set("q", searchQuery.trim());
+
+    const qs = sp.toString();
+    const nextUrl = qs ? `/profile?${qs}` : "/profile";
+    window.history.replaceState(null, "", nextUrl);
+  }, [activeTab, selectedSeries, sortBy, searchQuery]);
+
+  const tradeItems = useMemo(
+    () => collectionItems.filter((item) => item.record.for_trade),
+    [collectionItems]
+  );
+  const verifiedCount = useMemo(
+    () =>
+      collectionItems.filter(
+        (item) => item.record.verification_status === "verified"
+      ).length,
+    [collectionItems]
+  );
+  const pendingCount = useMemo(
+    () =>
+      collectionItems.filter(
+        (item) => item.record.verification_status === "pending"
+      ).length,
+    [collectionItems]
+  );
 
   const overallPercent =
     totalCatalogIssues > 0
       ? Math.round((collectionItems.length / totalCatalogIssues) * 100)
       : 0;
+
+  // Compute series counts for the currently active tab
+  const activeTabSeriesCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    const list =
+      activeTab === "collection"
+        ? collectionItems.map((i) => i.issue.seriesSlug)
+        : activeTab === "trade"
+        ? tradeItems.map((i) => i.issue.seriesSlug)
+        : wishlistItems.map((i) => i.issue.seriesSlug);
+
+    for (const slug of list) {
+      map.set(slug, (map.get(slug) ?? 0) + 1);
+    }
+    return map;
+  }, [activeTab, collectionItems, tradeItems, wishlistItems]);
+
+  const filteredCollection = useMemo(() => {
+    const filtered = collectionItems.filter((item) => {
+      if (selectedSeries !== "all" && item.issue.seriesSlug !== selectedSeries)
+        return false;
+      return matchesProfileSearch(item.issue, searchQuery);
+    });
+    return [...filtered].sort((a, b) =>
+      compareWithSort(
+        { issue: a.issue, addedAt: a.record.created_at },
+        { issue: b.issue, addedAt: b.record.created_at },
+        sortBy
+      )
+    );
+  }, [collectionItems, selectedSeries, searchQuery, sortBy]);
+
+  const filteredTrade = useMemo(() => {
+    const filtered = tradeItems.filter((item) => {
+      if (selectedSeries !== "all" && item.issue.seriesSlug !== selectedSeries)
+        return false;
+      return matchesProfileSearch(item.issue, searchQuery);
+    });
+    return [...filtered].sort((a, b) =>
+      compareWithSort(
+        { issue: a.issue, addedAt: a.record.created_at },
+        { issue: b.issue, addedAt: b.record.created_at },
+        sortBy
+      )
+    );
+  }, [tradeItems, selectedSeries, searchQuery, sortBy]);
+
+  const filteredWishlist = useMemo(() => {
+    const filtered = wishlistItems.filter((entry) => {
+      if (selectedSeries !== "all" && entry.issue.seriesSlug !== selectedSeries)
+        return false;
+      return matchesProfileSearch(entry.issue, searchQuery);
+    });
+    return [...filtered].sort((a, b) =>
+      compareWithSort(
+        { issue: a.issue, addedAt: a.created_at },
+        { issue: b.issue, addedAt: b.created_at },
+        sortBy
+      )
+    );
+  }, [wishlistItems, selectedSeries, searchQuery, sortBy]);
+
+  const hasListFilters =
+    selectedSeries !== "all" ||
+    searchQuery.trim() !== "" ||
+    sortBy !== "date_desc";
+
+  const resetListFilters = () => {
+    setSelectedSeries("all");
+    setSearchQuery("");
+    setSortBy("date_desc");
+  };
 
   const handleRemoveWishlist = async (wishlistId: string) => {
     setBusyId(wishlistId);
@@ -140,24 +343,41 @@ export function ProfileDashboard({
 
   const renderCollectionGrid = (
     items: ProfileCollectionItem[],
+    totalUnfilteredCount: number,
     emptyTitle: string,
     emptyText: string
   ) => {
     if (items.length === 0) {
+      const isFilteredEmpty = totalUnfilteredCount > 0 && hasListFilters;
       return (
         <div className="retro-panel rounded-xl p-10 text-center space-y-3 bg-[#fffdf8]">
           <p className="font-display text-lg font-extrabold text-[#1b1917]">
-            {emptyTitle}
+            {isFilteredEmpty ? "Δεν βρέθηκαν τεύχη με αυτά τα φίλτρα" : emptyTitle}
           </p>
-          <p className="text-sm text-[#5c554b] max-w-md mx-auto">{emptyText}</p>
+          <p className="text-sm text-[#5c554b] max-w-md mx-auto">
+            {isFilteredEmpty
+              ? "Δοκίμασε διαφορετική σειρά ή καθάρισε την αναζήτηση."
+              : emptyText}
+          </p>
           <div className="pt-2">
-            <Link
-              href="/catalog"
-              className="inline-flex items-center gap-2 rounded-md bg-[#c83e2b] hover:bg-[#b13322] text-[#fffdf8] font-bold text-xs px-4 py-2.5 border-2 border-[#26221d]"
-            >
-              <Library className="h-3.5 w-3.5" />
-              <span>Εξερεύνηση Καταλόγου</span>
-            </Link>
+            {isFilteredEmpty ? (
+              <button
+                type="button"
+                onClick={resetListFilters}
+                className="inline-flex items-center gap-2 rounded-md bg-[#26221d] text-[#faf6ee] font-bold text-xs px-4 py-2.5 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Καθαρισμός φίλτρων</span>
+              </button>
+            ) : (
+              <Link
+                href="/catalog"
+                className="inline-flex items-center gap-2 rounded-md bg-[#c83e2b] hover:bg-[#b13322] text-[#fffdf8] font-bold text-xs px-4 py-2.5 border-2 border-[#26221d]"
+              >
+                <Library className="h-3.5 w-3.5" />
+                <span>Εξερεύνηση Καταλόγου</span>
+              </Link>
+            )}
           </div>
         </div>
       );
@@ -205,8 +425,14 @@ export function ProfileDashboard({
                   </Link>
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <RarityBadge
+                      rarity={item.issue.rarity}
+                      confidence={item.issue.rarity_confidence}
+                      note={item.issue.rarity_note}
+                    />
+
                     <span className="inline-flex items-center rounded-full border border-[#26221d] bg-[#faf6ee] px-2.5 py-0.5 text-[11px] font-bold text-[#1b1917]">
-                      {condMeta?.label ?? item.record.condition}
+                      {condMeta?.short ?? item.record.condition}
                     </span>
 
                     <span
@@ -345,7 +571,7 @@ export function ProfileDashboard({
               {collectionItems.length}
               <span className="text-sm font-bold text-[#7c7366]">
                 {" "}
-                / {totalCatalogIssues}
+                / {totalCatalogIssues.toLocaleString("el-GR")}
               </span>
             </p>
             <p className="text-xs text-[#5c554b]">
@@ -477,7 +703,8 @@ export function ProfileDashboard({
 
               <div className="flex items-center justify-between text-xs text-[#5c554b]">
                 <span className="font-mono-retro font-bold">
-                  {item.ownedCount} / {item.totalIssues} τεύχη
+                  {item.ownedCount} / {item.totalIssues.toLocaleString("el-GR")}{" "}
+                  τεύχη
                 </span>
                 <span>{item.verifiedCount} επιβεβαιωμένα</span>
               </div>
@@ -486,7 +713,7 @@ export function ProfileDashboard({
         </div>
       </section>
 
-      {/* Tabs Navigation */}
+      {/* Tabs + Collection Filters & Sorting */}
       <section className="space-y-5">
         <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#26221d] pb-3">
           <button
@@ -538,44 +765,175 @@ export function ProfileDashboard({
           </button>
         </div>
 
+        {/* Filter & Sort Bar for User's Collection / Wishlist / Trade */}
+        <div className="retro-panel rounded-xl p-4 bg-[#fffdf8] space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            {/* Search inside list */}
+            <div className="md:col-span-4 relative">
+              <label htmlFor="profile-list-search" className="sr-only">
+                Αναζήτηση στη λίστα
+              </label>
+              <Search className="h-4 w-4 text-[#5c554b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="profile-list-search"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Αναζήτηση (#αριθμός, τίτλος, έτος)..."
+                className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-9 pr-3 py-2 text-xs sm:text-sm text-[#1b1917] placeholder:text-[#7c7366] focus:outline-none focus:ring-2 focus:ring-[#c83e2b]"
+              />
+            </div>
+
+            {/* Series Filter Dropdown */}
+            <div className="md:col-span-4 relative">
+              <label htmlFor="profile-series-filter" className="sr-only">
+                Φίλτρο ανά σειρά
+              </label>
+              <Filter className="h-3.5 w-3.5 text-[#5c554b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                id="profile-series-filter"
+                value={selectedSeries}
+                onChange={(e) => setSelectedSeries(e.target.value)}
+                className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-8 pr-3 py-2 text-xs sm:text-sm font-semibold text-[#1b1917] cursor-pointer"
+              >
+                <option value="all">Όλες οι σειρές</option>
+                {seriesProgress.map((sp) => {
+                  const count = activeTabSeriesCounts.get(sp.series.slug) ?? 0;
+                  return (
+                    <option key={sp.series.id} value={sp.series.slug}>
+                      {sp.series.title} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {/* Sort Select */}
+            <div className="md:col-span-4 relative">
+              <label htmlFor="profile-sort" className="sr-only">
+                Ταξινόμηση συλλογής
+              </label>
+              <ArrowUpDown className="h-3.5 w-3.5 text-[#5c554b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                id="profile-sort"
+                value={sortBy}
+                onChange={(e) =>
+                  setSortBy(e.target.value as ProfileSortOption)
+                }
+                className="w-full rounded-md border-2 border-[#26221d] bg-[#faf6ee] pl-8 pr-3 py-2 text-xs sm:text-sm font-semibold text-[#1b1917] cursor-pointer"
+              >
+                <option value="date_desc">Πρόσφατη καταχώρηση (Νεότερα)</option>
+                <option value="date_asc">Ημερομηνία καταχώρησης (Παλαιότερα)</option>
+                <option value="issue_asc">Αριθμός τεύχους (# ↑)</option>
+                <option value="issue_desc">Αριθμός τεύχους (# ↓)</option>
+                <option value="rarity_desc">Σπανιότητα: Πιο Σπάνιο → Κοινό</option>
+                <option value="rarity_asc">Σπανιότητα: Κοινό → Πιο Σπάνιο</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Series Chips + Reset */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedSeries("all")}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                  selectedSeries === "all"
+                    ? "bg-[#26221d] text-[#faf6ee] border-[#26221d]"
+                    : "bg-[#faf6ee] text-[#3a352e] border-[#c4b7a3] hover:border-[#26221d]"
+                }`}
+              >
+                Όλες
+              </button>
+              {seriesProgress.map((sp) => {
+                const count = activeTabSeriesCounts.get(sp.series.slug) ?? 0;
+                const active = selectedSeries === sp.series.slug;
+                return (
+                  <button
+                    key={sp.series.id}
+                    type="button"
+                    onClick={() => setSelectedSeries(sp.series.slug)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                      active
+                        ? "bg-[#c83e2b] text-[#fffdf8] border-[#26221d]"
+                        : "bg-[#faf6ee] text-[#3a352e] border-[#c4b7a3] hover:border-[#26221d]"
+                    }`}
+                  >
+                    {sp.series.title}{" "}
+                    <span className="font-mono-retro opacity-80">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {hasListFilters && (
+              <button
+                type="button"
+                onClick={resetListFilters}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#c83e2b] hover:underline cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Επαναφορά</span>
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Tab Panel Content */}
         {activeTab === "collection" &&
           renderCollectionGrid(
-            collectionItems,
+            filteredCollection,
+            collectionItems.length,
             "Η συλλογή σου είναι ακόμα άδεια",
             "Περιηγήσου στον Κατάλογο, άνοιξε όποιο τεύχος διαθέτεις και πάτα «Το έχω στη συλλογή μου»."
           )}
 
         {activeTab === "trade" &&
           renderCollectionGrid(
-            tradeItems,
+            filteredTrade,
+            tradeItems.length,
             "Δεν έχεις δηλώσει τεύχη προς ανταλλαγή",
             "Μπορείς να επιλέξεις «Διαθέσιμο προς ανταλλαγή» σε οποιοδήποτε τεύχος της συλλογής σου."
           )}
 
         {activeTab === "wishlist" &&
-          (wishlistItems.length === 0 ? (
+          (filteredWishlist.length === 0 ? (
             <div className="retro-panel rounded-xl p-10 text-center space-y-3 bg-[#fffdf8]">
               <p className="font-display text-lg font-extrabold text-[#1b1917]">
-                Το Wishlist σου είναι άδειο
+                {wishlistItems.length > 0 && hasListFilters
+                  ? "Δεν βρέθηκαν τεύχη στο Wishlist με αυτά τα φίλτρα"
+                  : "Το Wishlist σου είναι άδειο"}
               </p>
               <p className="text-sm text-[#5c554b] max-w-md mx-auto">
-                Πρόσθεσε τα σπάνια τεύχη που αναζητάς ώστε να τα έχεις πάντα
-                συγκεντρωμένα εδώ.
+                {wishlistItems.length > 0 && hasListFilters
+                  ? "Δοκίμασε διαφορετική σειρά ή καθάρισε τα φίλτρα."
+                  : "Πρόσθεσε τα σπάνια τεύχη που αναζητάς ώστε να τα έχεις πάντα συγκεντρωμένα εδώ."}
               </p>
               <div className="pt-2">
-                <Link
-                  href="/catalog"
-                  className="inline-flex items-center gap-2 rounded-md bg-[#c83e2b] hover:bg-[#b13322] text-[#fffdf8] font-bold text-xs px-4 py-2.5 border-2 border-[#26221d]"
-                >
-                  <Library className="h-3.5 w-3.5" />
-                  <span>Αναζήτηση στον Κατάλογο</span>
-                </Link>
+                {wishlistItems.length > 0 && hasListFilters ? (
+                  <button
+                    type="button"
+                    onClick={resetListFilters}
+                    className="inline-flex items-center gap-2 rounded-md bg-[#26221d] text-[#faf6ee] font-bold text-xs px-4 py-2.5 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Καθαρισμός φίλτρων</span>
+                  </button>
+                ) : (
+                  <Link
+                    href="/catalog"
+                    className="inline-flex items-center gap-2 rounded-md bg-[#c83e2b] hover:bg-[#b13322] text-[#fffdf8] font-bold text-xs px-4 py-2.5 border-2 border-[#26221d]"
+                  >
+                    <Library className="h-3.5 w-3.5" />
+                    <span>Αναζήτηση στον Κατάλογο</span>
+                  </Link>
+                )}
               </div>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-5">
-              {wishlistItems.map((entry) => (
+              {filteredWishlist.map((entry) => (
                 <div
                   key={entry.id}
                   className="retro-panel rounded-lg p-3 bg-[#fffdf8] flex flex-col justify-between gap-3"
@@ -598,7 +956,11 @@ export function ProfileDashboard({
                         #{entry.issue.issue_number}: {entry.issue.title}
                       </p>
                       <div className="pt-0.5">
-                        <RarityBadge rarity={entry.issue.rarity} />
+                        <RarityBadge
+                          rarity={entry.issue.rarity}
+                          confidence={entry.issue.rarity_confidence}
+                          note={entry.issue.rarity_note}
+                        />
                       </div>
                     </div>
                   </Link>

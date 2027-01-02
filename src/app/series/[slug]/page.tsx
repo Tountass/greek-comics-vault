@@ -8,10 +8,14 @@ import {
   CalendarRange,
 } from "lucide-react";
 import {
+  CatalogSortOption,
+  RarityFilterOption,
   fetchCatalogIssuesPage,
   fetchDistinctIssueYears,
   fetchSeriesHeaderBySlug,
+  fetchSeriesIssueBounds,
   fetchUserIssueStatuses,
+  findIssuePageInSeries,
   getCurrentUserProfile,
 } from "@/lib/supabase/queries";
 import { SeriesIssuesGrid } from "@/components/SeriesIssuesGrid";
@@ -21,11 +25,31 @@ export const dynamic = "force-dynamic";
 interface SeriesPageProps {
   params: Promise<{ slug: string }>;
   searchParams: Promise<{
+    q?: string;
+    jump?: string;
+    min?: string;
+    max?: string;
     year?: string;
+    rarity?: string;
     sort?: string;
     page?: string;
   }>;
 }
+
+const VALID_SORTS = new Set<CatalogSortOption>([
+  "issue_asc",
+  "issue_desc",
+  "rarity_desc",
+  "rarity_asc",
+]);
+
+const VALID_RARITIES = new Set<RarityFilterOption>([
+  "all",
+  "very_rare",
+  "rare",
+  "uncommon",
+  "common",
+]);
 
 export async function generateMetadata({
   params,
@@ -57,27 +81,83 @@ export default async function SeriesPage({
     notFound();
   }
 
+  const searchQuery = (sp.q ?? "").trim();
   const selectedYearStr = (sp.year ?? "all").trim() || "all";
   const parsedYear =
     selectedYearStr !== "all" && /^\d{4}$/.test(selectedYearStr)
       ? Number.parseInt(selectedYearStr, 10)
       : null;
-  const sortOrder: "asc" | "desc" = sp.sort === "desc" ? "desc" : "asc";
-  const parsedPage =
+
+  const parsedMin =
+    sp.min && /^\d+$/.test(sp.min) ? Number.parseInt(sp.min, 10) : null;
+  const parsedMax =
+    sp.max && /^\d+$/.test(sp.max) ? Number.parseInt(sp.max, 10) : null;
+
+  const selectedRarity: RarityFilterOption =
+    sp.rarity && VALID_RARITIES.has(sp.rarity as RarityFilterOption)
+      ? (sp.rarity as RarityFilterOption)
+      : "all";
+
+  // Backward compatible with legacy ?sort=asc / ?sort=desc
+  const rawSort = sp.sort ?? "issue_asc";
+  const selectedSort: CatalogSortOption =
+    rawSort === "desc"
+      ? "issue_desc"
+      : rawSort === "asc"
+      ? "issue_asc"
+      : VALID_SORTS.has(rawSort as CatalogSortOption)
+      ? (rawSort as CatalogSortOption)
+      : "issue_asc";
+
+  let parsedPage =
     sp.page && /^\d+$/.test(sp.page)
       ? Math.max(1, Number.parseInt(sp.page, 10))
       : 1;
 
-  const [pageResult, availableYears, userStatuses, currentUser] =
+  // Handle direct Jump-to-Issue (?jump=1450)
+  const parsedJump =
+    sp.jump && /^\d+$/.test(sp.jump) ? Number.parseInt(sp.jump, 10) : null;
+  let highlightedIssueNumber: number | null = null;
+  let jumpNotFound: number | null = null;
+
+  if (parsedJump !== null && parsedJump > 0) {
+    const jumpSort: CatalogSortOption =
+      selectedSort === "issue_desc" ? "issue_desc" : "issue_asc";
+    const jumpRes = await findIssuePageInSeries(
+      series.id,
+      parsedJump,
+      24,
+      jumpSort
+    );
+    if (jumpRes.found) {
+      parsedPage = jumpRes.page;
+      highlightedIssueNumber = parsedJump;
+    } else {
+      jumpNotFound = parsedJump;
+    }
+  }
+
+  const isJumpActive = highlightedIssueNumber !== null;
+
+  const [pageResult, availableYears, issueBounds, userStatuses, currentUser] =
     await Promise.all([
       fetchCatalogIssuesPage({
         seriesId: series.id,
         page: parsedPage,
         pageSize: 24,
-        year: parsedYear,
-        sortOrder,
+        year: isJumpActive ? null : parsedYear,
+        search: isJumpActive ? null : searchQuery || null,
+        rarity: isJumpActive ? "all" : selectedRarity,
+        minIssue: isJumpActive ? null : parsedMin,
+        maxIssue: isJumpActive ? null : parsedMax,
+        sort: isJumpActive
+          ? selectedSort === "issue_desc"
+            ? "issue_desc"
+            : "issue_asc"
+          : selectedSort,
       }),
       fetchDistinctIssueYears(series.id),
+      fetchSeriesIssueBounds(series.id),
       fetchUserIssueStatuses(),
       getCurrentUserProfile(),
     ]);
@@ -147,7 +227,7 @@ export default async function SeriesPage({
         </div>
       </section>
 
-      {/* Issues Grid with Server-Side Pagination + Checklist Mode */}
+      {/* Issues Grid with Quick Finder, Jump-to-Issue, Range Pills & Checklist Mode */}
       <section>
         <SeriesIssuesGrid
           seriesSlug={series.slug}
@@ -156,8 +236,15 @@ export default async function SeriesPage({
           currentPage={pageResult.page}
           totalPages={pageResult.totalPages}
           availableYears={availableYears}
-          initialYear={parsedYear ? String(parsedYear) : "all"}
-          initialSort={sortOrder}
+          maxIssueNumber={issueBounds.maxNumber}
+          initialQuery={isJumpActive ? "" : searchQuery}
+          initialYear={isJumpActive ? "all" : parsedYear ? String(parsedYear) : "all"}
+          initialRarity={isJumpActive ? "all" : selectedRarity}
+          initialMin={isJumpActive ? null : parsedMin}
+          initialMax={isJumpActive ? null : parsedMax}
+          initialSort={selectedSort}
+          highlightedIssueNumber={highlightedIssueNumber}
+          jumpNotFound={jumpNotFound}
           userStatuses={userStatuses}
           isAuthenticated={Boolean(currentUser)}
         />
