@@ -5,6 +5,7 @@ import { ArrowLeft, BookPlus } from "lucide-react";
 import {
   fetchAllSeriesWithCounts,
   fetchUserCatalogSubmissions,
+  fetchUserRaritySuggestions,
   getCurrentUserProfile,
 } from "@/lib/supabase/queries";
 import { CatalogSubmissionForm } from "@/components/CatalogSubmissionForm";
@@ -12,21 +13,50 @@ import { CatalogSubmissionForm } from "@/components/CatalogSubmissionForm";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Πρόταση Νέου Τεύχους ή Σειράς — Greek Comics Vault",
+  title: "Πρόταση Καταλόγου & Σπανιότητας — Greek Comics Vault",
   description:
-    "Βοήθησε στον εμπλουτισμό του καταλόγου προτείνοντας νέα ελληνικά κόμικς και τεύχη προς έγκριση.",
+    "Βοήθησε στον εμπλουτισμό του καταλόγου προτείνοντας νέα ελληνικά κόμικς, τεύχη ή διορθώσεις σπανιότητας προς έγκριση.",
 };
 
-export default async function SubmitCatalogPage() {
+interface SubmitCatalogPageProps {
+  searchParams: Promise<{
+    type?: string;
+    series?: string;
+    issue?: string;
+  }>;
+}
+
+export default async function SubmitCatalogPage({
+  searchParams,
+}: SubmitCatalogPageProps) {
   const currentUser = await getCurrentUserProfile();
   if (!currentUser) {
     redirect("/login?next=/submit");
   }
 
-  const [seriesList, initialSubmissions] = await Promise.all([
-    fetchAllSeriesWithCounts(),
-    fetchUserCatalogSubmissions(),
-  ]);
+  const [params, seriesList, initialSubmissions, initialRaritySuggestions] =
+    await Promise.all([
+      searchParams,
+      fetchAllSeriesWithCounts(),
+      fetchUserCatalogSubmissions(),
+      fetchUserRaritySuggestions(),
+    ]);
+
+  const initialMode: "issue" | "series" | "rarity" =
+    params.type === "rarity"
+      ? "rarity"
+      : params.type === "series"
+      ? "series"
+      : "issue";
+
+  const preselectedSeries = params.series
+    ? seriesList.find((s) => s.slug === params.series)?.id ??
+      seriesList[0]?.id ??
+      ""
+    : seriesList[0]?.id ?? "";
+
+  const preselectedIssueNumber =
+    params.issue && /^\d+$/.test(params.issue) ? params.issue : "";
 
   return (
     <div className="space-y-8">
@@ -48,17 +78,21 @@ export default async function SubmitCatalogPage() {
         </p>
         <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#1b1917] flex items-center gap-3">
           <BookPlus className="h-8 w-8 text-[#c83e2b]" />
-          <span>Πρότεινε Νέο Τεύχος ή Σειρά</span>
+          <span>Προτάσεις Καταλόγου &amp; Σπανιότητας</span>
         </h1>
         <p className="text-sm sm:text-base text-[#5c554b] max-w-2xl">
-          Λείπει κάποιο αγαπημένο τεύχος ή σειρά από τον κατάλογο; Υπέβαλέ το
-          εδώ και μόλις εγκριθεί από διαχειριστή θα προστεθεί άμεσα για όλους.
+          Πρότεινε νέο τεύχος, νέα σειρά ή διόρθωση σπανιότητας για υπάρχον
+          τεύχος. Όλες οι προτάσεις ελέγχονται και εγκρίνονται από διαχειριστή.
         </p>
       </div>
 
       <CatalogSubmissionForm
         seriesList={seriesList}
         initialSubmissions={initialSubmissions}
+        initialRaritySuggestions={initialRaritySuggestions}
+        initialMode={initialMode}
+        preselectedSeriesId={preselectedSeries}
+        preselectedIssueNumber={preselectedIssueNumber}
         userId={currentUser.id}
       />
     </div>

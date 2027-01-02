@@ -445,7 +445,11 @@ export function SeriesIssuesGrid({
                 </div>
 
                 <div className="pt-2 border-t border-[#efe6d6] flex items-center justify-between gap-1">
-                  <RarityBadge rarity={issue.rarity} />
+                  <RarityBadge
+                    rarity={issue.rarity}
+                    confidence={issue.rarity_confidence}
+                    note={issue.rarity_note}
+                  />
                   {isVerified && checklistMode ? (
                     <span className="text-[10px] font-bold text-[#2a6f4e]">
                       Έχει φωτό

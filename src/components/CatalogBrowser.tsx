@@ -436,7 +436,11 @@ export function CatalogBrowser({
                       </div>
 
                       <div className="pt-2 flex items-center justify-between gap-1">
-                        <RarityBadge rarity={issue.rarity} />
+                        <RarityBadge
+                          rarity={issue.rarity}
+                          confidence={issue.rarity_confidence}
+                          note={issue.rarity_note}
+                        />
                         {issue.edition && (
                           <span className="font-mono-retro text-[10px] font-bold text-[#5c554b] truncate max-w-[90px]">
                             {issue.edition.split("•").pop()?.trim()}

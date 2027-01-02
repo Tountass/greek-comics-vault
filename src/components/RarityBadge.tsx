@@ -1,7 +1,14 @@
-import { ComicRarity } from "@/types/comics";
+import { ShieldCheck } from "lucide-react";
+import {
+  ComicRarity,
+  RARITY_CONFIDENCE_LABELS,
+  RarityConfidence,
+} from "@/types/comics";
 
 interface RarityBadgeProps {
   rarity: ComicRarity;
+  confidence?: RarityConfidence;
+  note?: string | null;
 }
 
 const RARITY_STYLES: Record<ComicRarity, string> = {
@@ -11,12 +18,26 @@ const RARITY_STYLES: Record<ComicRarity, string> = {
   "Πολύ Σπάνιο": "bg-[#f8deda] text-[#9e2216] border-[#db8d84]",
 };
 
-export function RarityBadge({ rarity }: RarityBadgeProps) {
+export function RarityBadge({ rarity, confidence, note }: RarityBadgeProps) {
+  const confLabel = confidence
+    ? RARITY_CONFIDENCE_LABELS[confidence].label
+    : null;
+  const tooltip = [
+    confLabel ? `${rarity} (${confLabel})` : rarity,
+    note ? note : null,
+  ]
+    .filter(Boolean)
+    .join(" — ");
+
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${RARITY_STYLES[rarity]}`}
+      title={tooltip}
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${RARITY_STYLES[rarity]}`}
     >
-      {rarity}
+      {confidence === "verified" && (
+        <ShieldCheck className="h-3 w-3 shrink-0" aria-label="Επιβεβαιωμένη" />
+      )}
+      <span>{rarity}</span>
     </span>
   );
 }

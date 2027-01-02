@@ -54,7 +54,7 @@ export default async function AdminPage() {
     );
   }
 
-  const { submissions, disputes, chatReports } =
+  const { submissions, disputes, chatReports, raritySuggestions, seriesList } =
     await fetchAdminDashboardData();
 
   return (
@@ -68,16 +68,18 @@ export default async function AdminPage() {
           <span>Πίνακας Διαχείρισης (Admin)</span>
         </h1>
         <p className="text-sm sm:text-base text-[#5c554b]">
-          Έγκριση προτάσεων νέων σειρών/τευχών, επίλυση αμφισβητήσεων κατάστασης
-          και αναφορών Chat.
+          Επεξεργασία σπανιότητας τευχών, έγκριση προτάσεων νέων σειρών/τευχών,
+          επίλυση αμφισβητήσεων κατάστασης και αναφορών Chat.
         </p>
       </div>
 
       <AdminDashboard
         adminUserId={currentUser.id}
+        seriesList={seriesList}
         initialSubmissions={submissions}
         initialDisputes={disputes}
         initialChatReports={chatReports}
+        initialRaritySuggestions={raritySuggestions}
       />
     </div>
   );

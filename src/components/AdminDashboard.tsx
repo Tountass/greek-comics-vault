@@ -11,6 +11,7 @@ import {
   Loader2,
   MessageSquareWarning,
   ShieldCheck,
+  Sparkles,
   XCircle,
 } from "lucide-react";
 import {
@@ -18,35 +19,48 @@ import {
   AdminDisputeRecord,
   CONDITION_OPTIONS,
   CatalogSubmissionRecord,
+  RaritySuggestionRecord,
+  SeriesItem,
   VERIFICATION_LABELS,
 } from "@/types/comics";
 import { createClient } from "@/lib/supabase/client";
 import { slugifyGreek } from "@/lib/sanitize";
+import { AdminRarityEditor } from "@/components/AdminRarityEditor";
 
-type AdminTab = "submissions" | "disputes" | "chat_reports";
+type AdminTab = "rarity" | "submissions" | "disputes" | "chat_reports";
 
 interface AdminDashboardProps {
   adminUserId: string;
+  seriesList: SeriesItem[];
   initialSubmissions: CatalogSubmissionRecord[];
   initialDisputes: AdminDisputeRecord[];
   initialChatReports: AdminChatReportRecord[];
+  initialRaritySuggestions: RaritySuggestionRecord[];
 }
 
 export function AdminDashboard({
   adminUserId,
+  seriesList,
   initialSubmissions,
   initialDisputes,
   initialChatReports,
+  initialRaritySuggestions,
 }: AdminDashboardProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<AdminTab>("submissions");
+  const [activeTab, setActiveTab] = useState<AdminTab>("rarity");
   const [submissions, setSubmissions] = useState(initialSubmissions);
   const [disputes, setDisputes] = useState(initialDisputes);
   const [chatReports, setChatReports] = useState(initialChatReports);
+  const [raritySuggestions, setRaritySuggestions] = useState(
+    initialRaritySuggestions
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const pendingRaritySuggestions = raritySuggestions.filter(
+    (s) => s.status === "pending"
+  );
   const pendingSubmissions = submissions.filter((s) => s.status === "pending");
   const openDisputes = disputes.filter((d) => d.status === "open");
   const openChatReports = chatReports.filter((r) => r.status === "open");
@@ -278,6 +292,24 @@ export function AdminDashboard({
       <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#26221d] pb-3">
         <button
           type="button"
+          onClick={() => setActiveTab("rarity")}
+          className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs sm:text-sm font-bold border-2 cursor-pointer ${
+            activeTab === "rarity"
+              ? "bg-[#26221d] text-[#faf6ee] border-[#26221d]"
+              : "bg-[#fffdf8] text-[#3a352e] border-[#d7cbb8]"
+          }`}
+        >
+          <Sparkles className="h-4 w-4 text-[#d99b26]" />
+          <span>Σπανιότητα (Rarity)</span>
+          {pendingRaritySuggestions.length > 0 && (
+            <span className="font-mono-retro text-xs px-1.5 py-0.5 rounded bg-[#c83e2b] text-[#fffdf8]">
+              {pendingRaritySuggestions.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab("submissions")}
           className={`inline-flex items-center gap-2 rounded-md px-4 py-2 text-xs sm:text-sm font-bold border-2 cursor-pointer ${
             activeTab === "submissions"
@@ -324,6 +356,16 @@ export function AdminDashboard({
           </span>
         </button>
       </div>
+
+      {/* Tab 0: Rarity Editor & Suggestions */}
+      {activeTab === "rarity" && (
+        <AdminRarityEditor
+          adminUserId={adminUserId}
+          seriesList={seriesList}
+          initialSuggestions={raritySuggestions}
+          onSuggestionsChange={setRaritySuggestions}
+        />
+      )}
 
       {/* Tab 1: Catalog Submissions */}
       {activeTab === "submissions" && (

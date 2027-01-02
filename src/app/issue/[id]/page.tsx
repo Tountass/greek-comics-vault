@@ -6,10 +6,13 @@ import {
   BookOpen,
   Building2,
   Calendar,
+  Info,
+  ShieldCheck,
   Sparkles,
   Tag,
 } from "lucide-react";
 import { fetchIssueDetail } from "@/lib/supabase/queries";
+import { RARITY_CONFIDENCE_LABELS } from "@/types/comics";
 import { ComicCoverPlaceholder } from "@/components/ComicCoverPlaceholder";
 import { RarityBadge } from "@/components/RarityBadge";
 import { IssueCollectorActions } from "@/components/IssueCollectorActions";
@@ -93,12 +96,43 @@ export default async function IssuePage({ params }: IssuePageProps) {
           </div>
 
           <div className="retro-panel rounded-lg p-4 space-y-2.5 max-w-xs mx-auto lg:max-w-none">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#5c554b]">
                 Σπανιότητα
               </span>
-              <RarityBadge rarity={issue.rarity} />
+              <RarityBadge
+                rarity={issue.rarity}
+                confidence={issue.rarity_confidence}
+                note={issue.rarity_note}
+              />
             </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-[#ece2d0] pt-2.5">
+              <span className="text-xs font-bold text-[#5c554b]">
+                Εγκυρότητα
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                  RARITY_CONFIDENCE_LABELS[issue.rarity_confidence].style
+                }`}
+              >
+                {issue.rarity_confidence === "verified" ? (
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                ) : (
+                  <Info className="h-3 w-3 shrink-0" />
+                )}
+                <span>
+                  {RARITY_CONFIDENCE_LABELS[issue.rarity_confidence].label}
+                </span>
+              </span>
+            </div>
+
+            {issue.rarity_note && (
+              <p className="text-[11px] text-[#4d463e] leading-relaxed bg-[#faf6ee] border border-[#e5dac6] rounded p-2">
+                {issue.rarity_note}
+              </p>
+            )}
+
             <div className="flex items-center justify-between border-t border-[#ece2d0] pt-2.5">
               <span className="text-xs font-bold text-[#5c554b]">
                 Πόντοι με Επιβεβαίωση
@@ -106,6 +140,17 @@ export default async function IssuePage({ params }: IssuePageProps) {
               <span className="font-mono-retro text-xs font-extrabold text-[#1e4e79]">
                 +{issue.rarity_weight * 10} έως +{issue.rarity_weight * 10 + 5} pt
               </span>
+            </div>
+
+            <div className="border-t border-[#ece2d0] pt-2.5 text-right">
+              <Link
+                href={`/submit?type=rarity&series=${encodeURIComponent(
+                  issue.seriesSlug
+                )}&issue=${issue.issue_number}`}
+                className="text-[11px] font-bold text-[#1e4e79] hover:text-[#c83e2b] underline underline-offset-2"
+              >
+                Πρότεινε διόρθωση σπανιότητας →
+              </Link>
             </div>
           </div>
         </div>

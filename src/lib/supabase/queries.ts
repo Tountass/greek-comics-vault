@@ -18,6 +18,8 @@ import {
   ProfileWishlistItem,
   PublicTradeItem,
   PublicVerifiedItem,
+  RarityConfidence,
+  RaritySuggestionRecord,
   SeriesItem,
   SeriesProgressItem,
   SubmissionStatus,
@@ -54,6 +56,8 @@ interface RawIssue {
   release_year: number;
   edition: string | null;
   rarity_weight: number;
+  rarity_confidence?: string | null;
+  rarity_note?: string | null;
   cover_url: string | null;
   created_at: string;
   series: RawSeriesBrief | RawSeriesBrief[] | null;
@@ -67,7 +71,7 @@ const COLLECTION_SELECT_FIELDS =
   "id, user_id, issue_id, condition, verification_status, photo_url, photo_hash, verification_code, verification_note, verified_at, notes, for_trade, created_at";
 
 const ISSUE_LIST_SELECT =
-  "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(slug, title, publisher)";
+  "id, series_id, issue_number, title, release_year, edition, rarity_weight, rarity_confidence, rarity_note, cover_url, created_at, series:series_id(slug, title, publisher)";
 
 const SERIES_VISUALS: Record<
   string,
@@ -178,6 +182,8 @@ function mapIssue(raw: RawIssue): IssueItem {
     release_year: raw.release_year,
     edition: raw.edition,
     rarity_weight: raw.rarity_weight,
+    rarity_confidence: (raw.rarity_confidence as RarityConfidence) || "low",
+    rarity_note: raw.rarity_note ?? null,
     cover_url: raw.cover_url,
     created_at: raw.created_at,
     seriesSlug,
@@ -489,7 +495,7 @@ export const fetchSeriesBySlug = cache(
     const { data: issuesRaw } = await supabase
       .from("issues")
       .select(
-        "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at"
+        "id, series_id, issue_number, title, release_year, edition, rarity_weight, rarity_confidence, rarity_note, cover_url, created_at"
       )
       .eq("series_id", seriesRaw.id)
       .order("issue_number", { ascending: true });
@@ -543,7 +549,7 @@ export const fetchIssueDetail = cache(
     const { data: rawIssue } = await supabase
       .from("issues")
       .select(
-        "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at)"
+        "id, series_id, issue_number, title, release_year, edition, rarity_weight, rarity_confidence, rarity_note, cover_url, created_at, series:series_id(id, slug, title, publisher, description, start_year, end_year, cover_url, created_at)"
       )
       .eq("id", id)
       .maybeSingle();
@@ -582,7 +588,7 @@ export const fetchIssueDetail = cache(
         supabase
           .from("issues")
           .select(
-            "id, series_id, issue_number, title, release_year, edition, rarity_weight, cover_url, created_at"
+            "id, series_id, issue_number, title, release_year, edition, rarity_weight, rarity_confidence, rarity_note, cover_url, created_at"
           )
           .eq("series_id", issue.series_id)
           .neq("id", issue.id)
@@ -1107,10 +1113,81 @@ export async function fetchUserCatalogSubmissions(): Promise<
   return (data ?? []) as CatalogSubmissionRecord[];
 }
 
+export async function fetchUserRaritySuggestions(): Promise<
+  RaritySuggestionRecord[]
+> {
+  const user = await getCachedAuthUser();
+  if (!user) return [];
+
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("rarity_suggestions")
+    .select(
+      "id, user_id, issue_id, proposed_rarity_weight, reason, status, review_note, created_at, issue:issue_id(issue_number, title, rarity_weight, rarity_confidence, series:series_id(title, slug))"
+    )
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(30);
+
+  const pickOne = <T,>(v: T | T[] | null | undefined): T | null =>
+    Array.isArray(v) ? v[0] ?? null : v ?? null;
+
+  interface RawUserRarityRow {
+    id: string;
+    user_id: string;
+    issue_id: string;
+    proposed_rarity_weight: number;
+    reason: string;
+    status: SubmissionStatus;
+    review_note: string | null;
+    created_at: string;
+    issue:
+      | {
+          issue_number: number;
+          title: string;
+          rarity_weight: number;
+          rarity_confidence: string;
+          series: { title: string; slug: string } | { title: string; slug: string }[] | null;
+        }
+      | {
+          issue_number: number;
+          title: string;
+          rarity_weight: number;
+          rarity_confidence: string;
+          series: { title: string; slug: string } | { title: string; slug: string }[] | null;
+        }[]
+      | null;
+  }
+
+  return ((data ?? []) as unknown as RawUserRarityRow[]).map((row) => {
+    const issue = pickOne(row.issue);
+    const series = pickOne(issue?.series);
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      issue_id: row.issue_id,
+      proposed_rarity_weight: row.proposed_rarity_weight,
+      reason: row.reason,
+      status: row.status,
+      review_note: row.review_note,
+      created_at: row.created_at,
+      seriesTitle: series?.title ?? "Σειρά",
+      seriesSlug: series?.slug ?? "",
+      issueNumber: issue?.issue_number ?? 0,
+      issueTitle: issue?.title ?? "Τεύχος",
+      currentRarityWeight: issue?.rarity_weight ?? 1,
+      currentRarityConfidence:
+        (issue?.rarity_confidence as RarityConfidence) || "low",
+    };
+  });
+}
+
 export async function fetchAdminDashboardData(): Promise<{
   submissions: CatalogSubmissionRecord[];
   disputes: AdminDisputeRecord[];
   chatReports: AdminChatReportRecord[];
+  raritySuggestions: RaritySuggestionRecord[];
+  seriesList: SeriesItem[];
 }> {
   const supabase = await createClient();
 
@@ -1118,6 +1195,8 @@ export async function fetchAdminDashboardData(): Promise<{
     { data: submissionsRaw },
     { data: disputesRaw },
     { data: chatReportsRaw },
+    { data: raritySuggestionsRaw },
+    seriesList,
   ] = await Promise.all([
     supabase
       .from("catalog_submissions")
@@ -1140,6 +1219,14 @@ export async function fetchAdminDashboardData(): Promise<{
       )
       .order("created_at", { ascending: false })
       .limit(100),
+    supabase
+      .from("rarity_suggestions")
+      .select(
+        "id, user_id, issue_id, proposed_rarity_weight, reason, status, review_note, created_at, profiles:user_id(username), issue:issue_id(issue_number, title, rarity_weight, rarity_confidence, series:series_id(title, slug))"
+      )
+      .order("created_at", { ascending: false })
+      .limit(100),
+    fetchAllSeriesWithCounts(),
   ]);
 
   interface RawSubmission {
@@ -1293,5 +1380,68 @@ export async function fetchAdminDashboardData(): Promise<{
     });
   }
 
-  return { submissions, disputes, chatReports };
+  interface RawRaritySuggestion {
+    id: string;
+    user_id: string;
+    issue_id: string;
+    proposed_rarity_weight: number;
+    reason: string;
+    status: SubmissionStatus;
+    review_note: string | null;
+    created_at: string;
+    profiles:
+      | { username: string | null }
+      | { username: string | null }[]
+      | null;
+    issue:
+      | {
+          issue_number: number;
+          title: string;
+          rarity_weight: number;
+          rarity_confidence: string;
+          series:
+            | { title: string; slug: string }
+            | { title: string; slug: string }[]
+            | null;
+        }
+      | {
+          issue_number: number;
+          title: string;
+          rarity_weight: number;
+          rarity_confidence: string;
+          series:
+            | { title: string; slug: string }
+            | { title: string; slug: string }[]
+            | null;
+        }[]
+      | null;
+  }
+
+  const raritySuggestions: RaritySuggestionRecord[] = (
+    (raritySuggestionsRaw ?? []) as unknown as RawRaritySuggestion[]
+  ).map((row) => {
+    const prof = pickOne(row.profiles);
+    const issue = pickOne(row.issue);
+    const series = pickOne(issue?.series);
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      issue_id: row.issue_id,
+      proposed_rarity_weight: row.proposed_rarity_weight,
+      reason: row.reason,
+      status: row.status,
+      review_note: row.review_note,
+      created_at: row.created_at,
+      submitterUsername: prof?.username ?? "Συλλέκτης",
+      seriesTitle: series?.title ?? "Σειρά",
+      seriesSlug: series?.slug ?? "",
+      issueNumber: issue?.issue_number ?? 0,
+      issueTitle: issue?.title ?? "Τεύχος",
+      currentRarityWeight: issue?.rarity_weight ?? 1,
+      currentRarityConfidence:
+        (issue?.rarity_confidence as RarityConfidence) || "low",
+    };
+  });
+
+  return { submissions, disputes, chatReports, raritySuggestions, seriesList };
 }

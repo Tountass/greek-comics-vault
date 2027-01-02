@@ -4,6 +4,8 @@ export type ComicRarity =
   | "Σπάνιο"
   | "Πολύ Σπάνιο";
 
+export type RarityConfidence = "low" | "medium" | "high" | "verified";
+
 export type CollectionCondition = "mint" | "very_fine" | "good" | "worn";
 
 export type VerificationStatus = "declared" | "pending" | "verified";
@@ -38,6 +40,8 @@ export interface IssueItem {
   release_year: number;
   edition: string | null;
   rarity_weight: number;
+  rarity_confidence: RarityConfidence;
+  rarity_note: string | null;
   cover_url: string | null;
   created_at: string;
   seriesSlug: string;
@@ -235,6 +239,63 @@ export interface AdminChatReportRecord {
   status: "open" | "reviewed" | "dismissed";
   created_at: string;
 }
+
+export interface RaritySuggestionRecord {
+  id: string;
+  user_id: string;
+  issue_id: string;
+  proposed_rarity_weight: number;
+  reason: string;
+  status: SubmissionStatus;
+  review_note: string | null;
+  created_at: string;
+  submitterUsername?: string;
+  seriesTitle: string;
+  seriesSlug: string;
+  issueNumber: number;
+  issueTitle: string;
+  currentRarityWeight: number;
+  currentRarityConfidence: RarityConfidence;
+}
+
+export const RARITY_WEIGHT_OPTIONS: {
+  weight: number;
+  label: ComicRarity;
+  short: string;
+  points: number;
+}[] = [
+  { weight: 1, label: "Κοινό", short: "1 • Κοινό", points: 10 },
+  { weight: 2, label: "Ασυνήθιστο", short: "2 • Ασυνήθιστο", points: 20 },
+  { weight: 3, label: "Ασυνήθιστο", short: "3 • Ασυνήθιστο+", points: 30 },
+  { weight: 4, label: "Σπάνιο", short: "4 • Σπάνιο", points: 40 },
+  { weight: 5, label: "Πολύ Σπάνιο", short: "5 • Πολύ Σπάνιο", points: 50 },
+];
+
+export const RARITY_CONFIDENCE_LABELS: Record<
+  RarityConfidence,
+  { label: string; short: string; style: string }
+> = {
+  low: {
+    label: "Αρχική εκτίμηση",
+    short: "Εκτίμηση",
+    style: "bg-[#ebe5d9] text-[#5c554b] border-[#c4b7a3]",
+  },
+  medium: {
+    label: "Μέτρια εκτίμηση",
+    short: "Εκτίμηση",
+    style: "bg-[#e2edf6] text-[#1e4e79] border-[#9bb8d3]",
+  },
+  high: {
+    label: "Υψηλή εκτίμηση",
+    short: "Υψηλή εκτίμηση",
+    style: "bg-[#fbe9d0] text-[#9b4d08] border-[#dfa75d]",
+  },
+  verified: {
+    label: "Επιβεβαιωμένη σπανιότητα",
+    short: "Επιβεβαιωμένη",
+    style: "bg-[#e3f2ea] text-[#1e5c3e] border-[#96cca9]",
+  },
+};
 
 export const CONDITION_OPTIONS: {
   value: CollectionCondition;
