@@ -2,7 +2,6 @@ import { Metadata } from "next";
 import { Award, ShieldAlert, ShieldCheck, Sparkles, Trophy } from "lucide-react";
 import { fetchLeaderboardData } from "@/lib/supabase/queries";
 import { LeaderboardClient } from "@/components/LeaderboardClient";
-import { AdSlot } from "@/components/AdSlot";
 
 export const dynamic = "force-dynamic";
 
@@ -72,9 +71,8 @@ export default async function LeaderboardPage() {
               Anti-Cheat &amp; Αμφισβητήσεις
             </p>
             <p className="text-[#5c554b] mt-0.5">
-              Οι πόντοι υπολογίζονται μόνο server-side. Στις{" "}
-              <strong>≥3 αμφισβητήσεις</strong>, το μπόνους παγώνει προσωρινά
-              για έλεγχο.
+              Στις <strong>≥3 αμφισβητήσεις</strong>, το μπόνους παγώνει
+              προσωρινά για έλεγχο.
             </p>
           </div>
         </div>
@@ -97,15 +95,13 @@ export default async function LeaderboardPage() {
             <strong>Αρχειοθέτης:</strong> ≥ 5 επιβεβαιωμένα με φωτό
           </div>
           <div>
-            <strong>Άρχοντας της Σειράς:</strong> ≥ 50% σε οποιαδήποτε σειρά
+            <strong>Άρχοντας της Σειράς:</strong> ≥ 70% σε οποιαδήποτε σειρά
           </div>
           <div>
             <strong>Κορυφαίος Συλλέκτης:</strong> Top 3 στο Leaderboard
           </div>
         </div>
       </div>
-      {/* Discreet Ad Slot */}
-      <AdSlot slotId="leaderboard-bottom-banner" />
     </div>
   );
 }

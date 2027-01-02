@@ -863,7 +863,7 @@ export async function fetchLeaderboardData(): Promise<{
       badges: badgesByUser.get(p.id) ?? [],
       seriesStats: seriesStatsMap,
     };
-  });
+  }).filter((collector) => collector.totalVerified >= 1);
 
   return { collectors, seriesList };
 }
@@ -1026,6 +1026,8 @@ export async function fetchChatData(): Promise<{
       supabase
         .from("chat_channels")
         .select("id, slug, name, description, created_at")
+        .eq("is_active", true)
+        .neq("slug", "bonelli")
         .order("created_at", { ascending: true }),
       supabase
         .from("chat_messages")

@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const NAV_ITEMS = [
   { href: "/", label: "Αρχική", icon: Home },
@@ -155,8 +156,9 @@ export function Navbar({ initialUser }: NavbarProps) {
             })}
           </nav>
 
-          {/* Right Auth Actions */}
+          {/* Right Auth Actions + Theme Toggle */}
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             {user ? (
               <div className="hidden sm:flex items-center gap-2">
                 {user.role === "admin" && (

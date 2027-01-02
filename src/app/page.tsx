@@ -14,7 +14,6 @@ import {
 } from "@/lib/supabase/queries";
 import { ComicCoverPlaceholder } from "@/components/ComicCoverPlaceholder";
 import { RarityBadge } from "@/components/RarityBadge";
-import { AdSlot } from "@/components/AdSlot";
 
 export const dynamic = "force-dynamic";
 
@@ -193,9 +192,6 @@ export default async function HomePage() {
           ))}
         </div>
       </section>
-
-      {/* Discreet Ad Slot (outside forms/chat) */}
-      <AdSlot slotId="home-mid-banner" />
 
       {/* Recent Additions Section */}
       <section className="space-y-5">

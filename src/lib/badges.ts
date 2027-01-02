@@ -32,8 +32,8 @@ export const BADGE_DEFINITIONS: Record<BadgeKey, BadgeDefinition> = {
   series_master: {
     key: "series_master",
     label: "Άρχοντας της Σειράς",
-    description: "Έχει συγκεντρώσει τουλάχιστον τη μισή σειρά ενός τίτλου.",
-    requirement: "≥ 50% σε οποιαδήποτε σειρά",
+    description: "Έχει συγκεντρώσει τουλάχιστον το 70% μιας σειράς.",
+    requirement: "≥ 70% σε οποιαδήποτε σειρά",
     bgClass: "bg-[#fbe9d0]",
     textClass: "text-[#9b4d08]",
     borderClass: "border-[#dfa75d]",

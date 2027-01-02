@@ -51,12 +51,6 @@ export function Footer() {
             Chat
           </Link>
           <Link
-            href="/supporter"
-            className="font-bold text-[#1e4e79] hover:text-[#c83e2b] underline-offset-4 hover:underline"
-          >
-            Supporter Pass
-          </Link>
-          <Link
             href="/copyright"
             className="hover:text-[#1b1917] underline-offset-4 hover:underline"
           >

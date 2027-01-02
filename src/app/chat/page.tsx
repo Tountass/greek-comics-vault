@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Real-Time Chat Κοινότητας — Greek Comics Vault",
   description:
-    "Ζωντανή συζήτηση συλλεκτών ελληνικών κόμικς σε πραγματικό χρόνο: Γενικό, Disney, Bonelli και Ανταλλαγές.",
+    "Ζωντανή συζήτηση συλλεκτών ελληνικών κόμικς σε πραγματικό χρόνο: Γενικό, Disney και Ανταλλαγές.",
 };
 
 export default async function ChatPage() {
@@ -47,14 +47,14 @@ export default async function ChatPage() {
     <div className="space-y-6">
       <div className="space-y-2">
         <p className="text-xs font-mono-retro uppercase tracking-widest text-[#1e4e79] font-bold">
-          Συζητήσεις &amp; Ανταλλαγές • Supabase Realtime
+          Συζητήσεις &amp; Ανταλλαγές
         </p>
         <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#1b1917] flex items-center gap-3">
           <MessageSquare className="h-8 w-8 text-[#1e4e79]" />
           <span>Chat Κοινότητας</span>
         </h1>
         <p className="text-sm sm:text-base text-[#5c554b] max-w-2xl">
-          Επίλεξε κανάλι (Γενικό, Disney, Bonelli, Ανταλλαγές). Τα νέα μηνύματα
+          Επίλεξε κανάλι (Γενικό, Disney, Ανταλλαγές). Τα νέα μηνύματα
           εμφανίζονται αυτόματα σε πραγματικό χρόνο.
         </p>
       </div>

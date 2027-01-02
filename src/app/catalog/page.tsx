@@ -8,7 +8,6 @@ import {
   fetchUserIssueStatuses,
 } from "@/lib/supabase/queries";
 import { CatalogBrowser } from "@/components/CatalogBrowser";
-import { AdSlot } from "@/components/AdSlot";
 
 export const dynamic = "force-dynamic";
 
@@ -119,8 +118,6 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
         initialYear={parsedYear ? String(parsedYear) : "all"}
         userStatuses={userStatuses}
       />
-
-      <AdSlot slotId="catalog-bottom-banner" />
     </div>
   );
 }

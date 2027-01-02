@@ -16,7 +16,7 @@ export default function robots(): MetadataRoute.Robots {
           "/issue/",
           "/leaderboard",
           "/collector/",
-          "/supporter",
+          "/copyright",
         ],
         disallow: [
           "/admin",

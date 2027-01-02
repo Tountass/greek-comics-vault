@@ -23,7 +23,6 @@ export function LeaderboardClient({
   seriesList,
 }: LeaderboardClientProps) {
   const [selectedSeriesSlug, setSelectedSeriesSlug] = useState<string>("all");
-  const [verifiedOnly, setVerifiedOnly] = useState<boolean>(false);
 
   const selectedSeries = useMemo(
     () => seriesList.find((s) => s.slug === selectedSeriesSlug) ?? null,
@@ -56,9 +55,7 @@ export function LeaderboardClient({
       };
     });
 
-    const filtered = verifiedOnly
-      ? mapped.filter((item) => item.displayVerified > 0)
-      : mapped;
+    const filtered = mapped.filter((item) => item.displayVerified >= 1);
 
     return filtered.sort((a, b) => {
       if (b.displayPoints !== a.displayPoints) {
@@ -69,7 +66,7 @@ export function LeaderboardClient({
       }
       return a.collector.username.localeCompare(b.collector.username, "el");
     });
-  }, [collectors, selectedSeriesSlug, verifiedOnly]);
+  }, [collectors, selectedSeriesSlug]);
 
   return (
     <div className="space-y-6">
@@ -109,16 +106,10 @@ export function LeaderboardClient({
           ))}
         </div>
 
-        <label className="inline-flex items-center gap-2.5 text-xs font-bold text-[#1b1917] bg-[#faf6ee] border border-[#d7cbb8] rounded-lg px-3 py-2 cursor-pointer self-start lg:self-auto">
-          <input
-            type="checkbox"
-            checked={verifiedOnly}
-            onChange={(e) => setVerifiedOnly(e.target.checked)}
-            className="h-4 w-4 accent-[#2a6f4e]"
-          />
-          <ShieldCheck className="h-4 w-4 text-[#2a6f4e]" />
-          <span>Μόνο Επιβεβαιωμένοι</span>
-        </label>
+        <div className="inline-flex items-center gap-2 text-xs font-bold text-[#1e5c3e] bg-[#e3f2ea] border border-[#96cca9] rounded-lg px-3 py-2 self-start lg:self-auto shrink-0">
+          <ShieldCheck className="h-4 w-4 text-[#2a6f4e] shrink-0" />
+          <span>Εμφανίζονται συλλέκτες με ≥1 επιβεβαιωμένο τεύχος</span>
+        </div>
       </div>
 
       {/* Rankings Table or Empty State */}
@@ -128,31 +119,30 @@ export function LeaderboardClient({
             <Award className="h-6 w-6 text-[#c83e2b]" />
           </div>
           <h2 className="font-display text-xl font-extrabold text-[#1b1917]">
-            {verifiedOnly
-              ? "Δεν υπάρχουν ακόμα επιβεβαιωμένοι συλλέκτες σε αυτό το φίλτρο"
-              : "Γίνε ο πρώτος συλλέκτης στην κατάταξη!"}
+            {selectedSeries
+              ? `Δεν υπάρχουν ακόμα επιβεβαιωμένοι συλλέκτες στη σειρά ${selectedSeries.title}`
+              : "Δεν υπάρχουν ακόμα επιβεβαιωμένοι συλλέκτες στην κατάταξη"}
           </h2>
           <p className="text-sm text-[#5c554b] max-w-md mx-auto">
-            {verifiedOnly
-              ? "Ανέβασε φωτογραφία σε ένα τεύχος της συλλογής σου για να επιβεβαιωθεί και να εμφανιστείς εδώ!"
-              : "Δημιούργησε λογαριασμό και ξεκίνησε να επιβεβαιώνεις τα τεύχη σου."}
+            Ανέβασε φωτογραφία επιβεβαίωσης σε τουλάχιστον 1 τεύχος της συλλογής
+            σου για να μπεις στο Leaderboard!
           </p>
           <div className="flex flex-wrap justify-center gap-2">
-            {verifiedOnly ? (
+            {selectedSeries ? (
               <button
                 type="button"
-                onClick={() => setVerifiedOnly(false)}
+                onClick={() => setSelectedSeriesSlug("all")}
                 className="rounded-md bg-[#26221d] text-[#faf6ee] font-bold text-xs px-4 py-2.5 cursor-pointer"
               >
-                Εμφάνιση όλων των συλλεκτών
+                Προβολή Συνολικής Κατάταξης
               </button>
             ) : (
               <Link
-                href="/register"
+                href="/catalog"
                 className="inline-flex items-center gap-2 rounded-md bg-[#1e4e79] hover:bg-[#173d60] text-[#fffdf8] font-bold text-sm px-5 py-2.5 border-2 border-[#26221d] shadow-[3px_3px_0px_#26221d]"
               >
                 <UserPlus className="h-4 w-4" />
-                <span>Εγγραφή Συλλέκτη</span>
+                <span>Εξερεύνηση Καταλόγου</span>
               </Link>
             )}
           </div>

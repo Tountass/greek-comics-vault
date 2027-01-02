@@ -13,6 +13,16 @@
   --border-ink: #2a2621;
 }
 
+html.dark {
+  --paper-bg: #151310;
+  --paper-card: #1f1c18;
+  --paper-tint: #28241e;
+  --ink-primary: #f2ece1;
+  --ink-secondary: #b7ad9d;
+  --border-ink: #4f473c;
+  color-scheme: dark;
+}
+
 @layer base {
   body {
     background-color: var(--paper-bg);
@@ -25,6 +35,13 @@
     background-size: 20px 20px;
   }
 
+  html.dark body {
+    background-image: radial-gradient(
+      rgba(242, 236, 225, 0.055) 1px,
+      transparent 1px
+    );
+  }
+
   h1,
   h2,
   h3,
@@ -35,6 +52,20 @@
   .font-mono-retro {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
+}
+
+/* Theme toggle icon visibility (prevents hydration mismatch) */
+.theme-icon-sun {
+  display: none;
+}
+.theme-icon-moon {
+  display: block;
+}
+html.dark .theme-icon-sun {
+  display: block;
+}
+html.dark .theme-icon-moon {
+  display: none;
 }
 
 /* Subtle retro print elevation */
@@ -62,4 +93,183 @@
     transparent 1px
   );
   background-size: 7px 7px;
+}
+
+/* ==========================================================================
+   Retro Collector Dark Mode — Warm archival charcoal & readable ink palette
+   ========================================================================== */
+html.dark .retro-card {
+  background-color: #1f1c18;
+  border-color: #4f473c;
+  box-shadow: 4px 4px 0px #080705;
+}
+
+html.dark .retro-card-hover:hover {
+  box-shadow: 6px 6px 0px #080705;
+}
+
+html.dark .retro-panel {
+  background-color: #1f1c18;
+  border-color: #3a342c;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .halftone-overlay {
+  background-image: radial-gradient(
+    rgba(242, 236, 225, 0.1) 1px,
+    transparent 1px
+  );
+}
+
+/* Paper & surface overrides */
+html.dark .bg-\[\#fffdf8\],
+html.dark .bg-\[\#fffdf8\]\/85 {
+  background-color: #1f1c18 !important;
+}
+
+html.dark .bg-\[\#faf6ee\],
+html.dark .bg-\[\#faf6ee\]\/70,
+html.dark .bg-\[\#faf6ee\]\/80,
+html.dark .bg-\[\#faf6ee\]\/50 {
+  background-color: #181512 !important;
+}
+
+html.dark .bg-\[\#f4ecdc\],
+html.dark .bg-\[\#f3ebdc\],
+html.dark .bg-\[\#f2eadb\] {
+  background-color: #26221c !important;
+}
+
+html.dark .bg-\[\#ece2d0\]\/70,
+html.dark .bg-\[\#e5dac6\] {
+  background-color: #2d2821 !important;
+}
+
+html.dark .bg-\[\#26221d\] {
+  background-color: #322c25 !important;
+}
+
+/* Subtle tinted containers (owned rows, chat bubbles) */
+html.dark .bg-\[\#f4faf6\],
+html.dark .bg-\[\#f0f9f4\] {
+  background-color: #15251d !important;
+}
+
+html.dark .bg-\[\#f3f7fb\] {
+  background-color: #162330 !important;
+}
+
+/* Status pills, badges & alerts */
+html.dark .bg-\[\#e3f2ea\] {
+  background-color: #173426 !important;
+}
+html.dark .bg-\[\#e2edf6\] {
+  background-color: #182d42 !important;
+}
+html.dark .bg-\[\#fbe9d0\],
+html.dark .bg-\[\#f7e7be\] {
+  background-color: #382814 !important;
+}
+html.dark .bg-\[\#f8deda\],
+html.dark .bg-\[\#fce7e3\] {
+  background-color: #3a1b18 !important;
+}
+
+/* Primary & secondary ink overrides */
+html.dark .text-\[\#1b1917\] {
+  color: #f2ece1 !important;
+}
+html.dark .text-\[\#3a352e\] {
+  color: #e0d8cb !important;
+}
+html.dark .text-\[\#4d463e\] {
+  color: #cbc2b2 !important;
+}
+html.dark .text-\[\#5c554b\] {
+  color: #b4aa99 !important;
+}
+html.dark .text-\[\#7c7366\],
+html.dark .text-\[\#8a8073\] {
+  color: #9b907f !important;
+}
+html.dark .text-\[\#1e4e79\] {
+  color: #7ebbf0 !important;
+}
+html.dark .text-\[\#1e5c3e\],
+html.dark .text-\[\#2a6f4e\] {
+  color: #75d6a4 !important;
+}
+html.dark .text-\[\#9b4d08\] {
+  color: #f5be6b !important;
+}
+html.dark .text-\[\#9e2216\],
+html.dark .text-\[\#a32a1b\] {
+  color: #f59c93 !important;
+}
+html.dark .text-\[\#c83e2b\] {
+  color: #ef6a56 !important;
+}
+
+/* Keep high-contrast dark ink on bright gold/silver accent buttons & medals */
+html.dark .bg-\[\#d99b26\],
+html.dark .bg-\[\#d99b26\] *,
+html.dark .bg-\[\#d6d3cd\] {
+  color: #1b1917 !important;
+}
+
+/* Borders & dividers */
+html.dark .border-\[\#26221d\] {
+  border-color: #4f473c !important;
+}
+html.dark .border-\[\#d7cbb8\],
+html.dark .border-\[\#dfd4c0\],
+html.dark .border-\[\#e5dac6\],
+html.dark .border-\[\#c4b7a3\],
+html.dark .border-\[\#ece2d0\],
+html.dark .border-\[\#efe6d6\] {
+  border-color: #3a342c !important;
+}
+html.dark .border-\[\#96cca9\],
+html.dark .border-\[\#d6e9dc\] {
+  border-color: #2f6b4f !important;
+}
+html.dark .border-\[\#9bb8d3\] {
+  border-color: #34608a !important;
+}
+html.dark .border-\[\#dfa75d\] {
+  border-color: #825a24 !important;
+}
+html.dark .border-\[\#db8d84\],
+html.dark .border-\[\#e39c93\] {
+  border-color: #853830 !important;
+}
+html.dark .divide-\[\#e8decb\] > :not(:last-child) {
+  border-color: #342e27 !important;
+}
+
+/* Hover states */
+html.dark .hover\:bg-\[\#ede3d0\]:hover,
+html.dark .hover\:bg-\[\#f2eadb\]:hover,
+html.dark .hover\:bg-\[\#f0e6d2\]:hover,
+html.dark .hover\:bg-\[\#e8dcc6\]:hover,
+html.dark .hover\:bg-\[\#e5d9c2\]:hover,
+html.dark .hover\:bg-\[\#faf6ee\]\/80:hover {
+  background-color: #2e2922 !important;
+}
+html.dark .hover\:text-\[\#1b1917\]:hover {
+  color: #ffffff !important;
+}
+html.dark .hover\:border-\[\#26221d\]:hover {
+  border-color: #7a6f60 !important;
+}
+
+/* Native form controls in dark mode */
+html.dark input,
+html.dark select,
+html.dark textarea {
+  color-scheme: dark;
+}
+html.dark select option {
+  background-color: #1f1c18;
+  color: #f2ece1;
 }
