@@ -115,27 +115,27 @@ export function Navbar({ initialUser }: NavbarProps) {
   return (
     <header className="sticky top-0 z-40 bg-[#faf6ee] border-b-2 border-[#26221d]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between gap-4">
+        <div className="flex h-16 items-center justify-between gap-2 lg:gap-4">
           {/* Brand */}
           <Link
             href="/"
-            className="flex items-center gap-3 group focus:outline-none"
+            className="flex items-center gap-2.5 lg:gap-3 group focus:outline-none shrink-0"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-[#c83e2b] text-[#fffdf8] border-2 border-[#26221d] shadow-[2px_2px_0px_#26221d] group-hover:-translate-y-0.5 transition-transform">
-              <BookOpen className="h-5 w-5" />
+            <div className="flex h-9 w-9 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-md bg-[#c83e2b] text-[#fffdf8] border-2 border-[#26221d] shadow-[2px_2px_0px_#26221d] group-hover:-translate-y-0.5 transition-transform">
+              <BookOpen className="h-4 w-4 lg:h-5 lg:w-5" />
             </div>
-            <div className="leading-tight">
-              <span className="font-display font-extrabold text-base sm:text-lg tracking-tight text-[#1b1917] block">
+            <div className="leading-tight min-w-0">
+              <span className="font-display font-extrabold text-sm sm:text-base lg:text-lg tracking-tight text-[#1b1917] block whitespace-nowrap">
                 Greek Comics Vault
               </span>
-              <span className="text-[11px] font-medium uppercase tracking-wider text-[#5c554b] hidden sm:block">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5c554b] hidden xl:block whitespace-nowrap">
                 Αρχείο &amp; Κοινότητα Συλλεκτών
               </span>
             </div>
           </Link>
 
           {/* Desktop Nav */}
-          <nav className="hidden md:flex items-center gap-1">
+          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 shrink-0">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = isActive(item.href);
@@ -143,13 +143,13 @@ export function Navbar({ initialUser }: NavbarProps) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-sm font-semibold transition-colors ${
+                  className={`flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3 py-1.5 lg:py-2 rounded-md text-xs lg:text-sm font-semibold whitespace-nowrap transition-colors ${
                     active
                       ? "bg-[#26221d] text-[#faf6ee]"
                       : "text-[#3a352e] hover:bg-[#ede3d0] hover:text-[#1b1917]"
                   }`}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
                 </Link>
               );
@@ -157,43 +157,45 @@ export function Navbar({ initialUser }: NavbarProps) {
           </nav>
 
           {/* Right Auth Actions + Theme Toggle */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
             <ThemeToggle />
             {user ? (
-              <div className="hidden sm:flex items-center gap-2">
+              <div className="hidden sm:flex items-center gap-1.5 lg:gap-2 shrink-0">
                 {user.role === "admin" && (
                   <Link
                     href="/admin"
                     title="Πίνακας Διαχείρισης"
-                    className={`inline-flex items-center gap-1 rounded-md border-2 border-[#26221d] px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-md border-2 border-[#26221d] px-2 lg:px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                       pathname === "/admin"
                         ? "bg-[#c83e2b] text-[#fffdf8]"
                         : "bg-[#f8deda] hover:bg-[#f2cbc5] text-[#9e2216]"
                     }`}
                   >
-                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                     <span>Admin</span>
                   </Link>
                 )}
                 <Link
                   href="/profile"
                   title="Η Συλλογή μου & Προφίλ"
-                  className={`inline-flex items-center gap-2 rounded-md border-2 border-[#26221d] px-3 py-1.5 text-xs font-bold transition-colors ${
+                  className={`inline-flex items-center gap-1.5 lg:gap-2 rounded-md border-2 border-[#26221d] px-2.5 lg:px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
                     pathname === "/profile"
                       ? "bg-[#26221d] text-[#faf6ee]"
                       : "bg-[#fffdf8] hover:bg-[#ede3d0] text-[#1b1917]"
                   }`}
                 >
                   <User
-                    className={`h-3.5 w-3.5 ${
+                    className={`h-3.5 w-3.5 shrink-0 ${
                       pathname === "/profile"
                         ? "text-[#d99b26]"
                         : "text-[#c83e2b]"
                     }`}
                   />
-                  <span className="max-w-[130px] truncate">{displayName}</span>
+                  <span className="max-w-[96px] xl:max-w-[130px] truncate whitespace-nowrap">
+                    {displayName}
+                  </span>
                   <span
-                    className={`font-mono-retro text-[11px] border-l pl-2 ${
+                    className={`font-mono-retro text-[11px] border-l pl-2 whitespace-nowrap shrink-0 ${
                       pathname === "/profile"
                         ? "text-[#d99b26] border-[#faf6ee]/30"
                         : "text-[#1e4e79] border-[#d7cbb8]"
@@ -206,26 +208,28 @@ export function Navbar({ initialUser }: NavbarProps) {
                   type="button"
                   disabled={signingOut}
                   onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#f2eadb] hover:bg-[#e5d9c2] text-[#1b1917] font-bold text-xs px-3 py-2 border-2 border-[#26221d] cursor-pointer"
+                  title="Αποσύνδεση"
+                  aria-label="Έξοδος"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#f2eadb] hover:bg-[#e5d9c2] text-[#1b1917] font-bold text-xs px-2.5 lg:px-3 py-1.5 lg:py-2 border-2 border-[#26221d] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Έξοδος</span>
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden lg:inline">Έξοδος</span>
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
                 <Link
                   href="/register"
-                  className="hidden sm:inline-flex items-center gap-1.5 rounded-md bg-[#fffdf8] hover:bg-[#ede3d0] text-[#1b1917] font-bold text-sm px-3 py-2 border-2 border-[#26221d] transition-colors"
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-md bg-[#fffdf8] hover:bg-[#ede3d0] text-[#1b1917] font-bold text-xs lg:text-sm px-2.5 lg:px-3 py-1.5 lg:py-2 border-2 border-[#26221d] whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <UserPlus className="h-4 w-4 text-[#1e4e79]" />
+                  <UserPlus className="h-4 w-4 text-[#1e4e79] shrink-0" />
                   <span>Εγγραφή</span>
                 </Link>
                 <Link
                   href="/login"
-                  className="inline-flex items-center gap-2 rounded-md bg-[#d99b26] hover:bg-[#c98d1d] text-[#1b1917] font-bold text-sm px-3.5 py-2 border-2 border-[#26221d] shadow-[2px_2px_0px_#26221d] active:translate-y-0.5 active:shadow-none transition-all"
+                  className="inline-flex items-center gap-1.5 lg:gap-2 rounded-md bg-[#d99b26] hover:bg-[#c98d1d] text-[#1b1917] font-bold text-xs lg:text-sm px-3 lg:px-3.5 py-1.5 lg:py-2 border-2 border-[#26221d] shadow-[2px_2px_0px_#26221d] active:translate-y-0.5 active:shadow-none whitespace-nowrap shrink-0 transition-all"
                 >
-                  <LogIn className="h-4 w-4" />
+                  <LogIn className="h-4 w-4 shrink-0" />
                   <span>Σύνδεση</span>
                 </Link>
               </div>
@@ -235,7 +239,7 @@ export function Navbar({ initialUser }: NavbarProps) {
               type="button"
               aria-label="Άνοιγμα μενού πλοήγησης"
               onClick={() => setMobileOpen((prev) => !prev)}
-              className="md:hidden inline-flex items-center justify-center p-2 rounded-md border-2 border-[#26221d] bg-[#fffdf8] text-[#1b1917]"
+              className="md:hidden inline-flex items-center justify-center p-2 rounded-md border-2 border-[#26221d] bg-[#fffdf8] text-[#1b1917] shrink-0"
             >
               {mobileOpen ? (
                 <X className="h-5 w-5" />

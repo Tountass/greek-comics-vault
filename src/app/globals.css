@@ -140,9 +140,10 @@ html.dark .bg-\[\#f2eadb\] {
   background-color: #26221c !important;
 }
 
+html.dark .bg-\[\#ebe5d9\],
 html.dark .bg-\[\#ece2d0\]\/70,
 html.dark .bg-\[\#e5dac6\] {
-  background-color: #2d2821 !important;
+  background-color: #2e2922 !important;
 }
 
 html.dark .bg-\[\#26221d\] {
@@ -221,13 +222,16 @@ html.dark .bg-\[\#d6d3cd\] {
 html.dark .border-\[\#26221d\] {
   border-color: #4f473c !important;
 }
+html.dark .border-\[\#26221d\]\/25 {
+  border-color: rgba(242, 236, 225, 0.22) !important;
+}
 html.dark .border-\[\#d7cbb8\],
 html.dark .border-\[\#dfd4c0\],
 html.dark .border-\[\#e5dac6\],
 html.dark .border-\[\#c4b7a3\],
 html.dark .border-\[\#ece2d0\],
 html.dark .border-\[\#efe6d6\] {
-  border-color: #3a342c !important;
+  border-color: #3f382f !important;
 }
 html.dark .border-\[\#96cca9\],
 html.dark .border-\[\#d6e9dc\] {
@@ -243,11 +247,12 @@ html.dark .border-\[\#db8d84\],
 html.dark .border-\[\#e39c93\] {
   border-color: #853830 !important;
 }
-html.dark .divide-\[\#e8decb\] > :not(:last-child) {
+html.dark .divide-\[\#e8decb\] > :not(:last-child),
+html.dark .divide-\[\#e5dac6\] > :not(:last-child) {
   border-color: #342e27 !important;
 }
 
-/* Hover states */
+/* Hover & placeholder states */
 html.dark .hover\:bg-\[\#ede3d0\]:hover,
 html.dark .hover\:bg-\[\#f2eadb\]:hover,
 html.dark .hover\:bg-\[\#f0e6d2\]:hover,
@@ -256,11 +261,25 @@ html.dark .hover\:bg-\[\#e5d9c2\]:hover,
 html.dark .hover\:bg-\[\#faf6ee\]\/80:hover {
   background-color: #2e2922 !important;
 }
+html.dark .hover\:bg-\[\#f2cbc5\]:hover {
+  background-color: #522420 !important;
+}
 html.dark .hover\:text-\[\#1b1917\]:hover {
   color: #ffffff !important;
 }
+html.dark .hover\:text-\[\#1e4e79\]:hover,
+html.dark .group:hover .group-hover\:text-\[\#1e4e79\] {
+  color: #9dd0fa !important;
+}
+html.dark .hover\:text-\[\#c83e2b\]:hover,
+html.dark .group:hover .group-hover\:text-\[\#c83e2b\] {
+  color: #ff826e !important;
+}
 html.dark .hover\:border-\[\#26221d\]:hover {
   border-color: #7a6f60 !important;
+}
+html.dark .placeholder\:text-\[\#7c7366\]::placeholder {
+  color: #9b907f !important;
 }
 
 /* Native form controls in dark mode */
