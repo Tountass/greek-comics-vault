@@ -56,6 +56,29 @@ export function Footer() {
           >
             Supporter Pass
           </Link>
+          <Link
+            href="/copyright"
+            className="hover:text-[#1b1917] underline-offset-4 hover:underline"
+          >
+            Copyright / DMCA
+          </Link>
+        </div>
+      </div>
+
+      <div className="border-t border-[#dfd4c0] bg-[#ece2d0]/70">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-[#5c554b]">
+          <p className="leading-relaxed">
+            Ανεξάρτητος κατάλογος αρχειοθέτησης συλλεκτών. Όλα τα εμπορικά
+            σήματα &amp; εξώφυλλα ανήκουν στους νόμιμους δικαιούχους τους. Δεν
+            φιλοξενούνται ολόκληρα τεύχη — μόνο μικρογραφίες χαμηλής ανάλυσης
+            για ταυτοποίηση.
+          </p>
+          <Link
+            href="/copyright"
+            className="shrink-0 font-bold text-[#1e4e79] hover:text-[#c83e2b] underline underline-offset-2"
+          >
+            Notice &amp; Takedown →
+          </Link>
         </div>
       </div>
     </footer>

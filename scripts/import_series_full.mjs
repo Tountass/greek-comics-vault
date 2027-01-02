@@ -232,11 +232,35 @@ function computeRarityWeight(issueNumber, releaseYear) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function withRetry(label, fn, { maxAttempts = 6, baseDelayMs = 1500 } = {}) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts) {
+        const waitMs = Math.min(20000, baseDelayMs * Math.pow(2, attempt - 1));
+        console.warn(
+          `  [RETRY ${attempt}/${maxAttempts - 1}] ${label}: ${
+            err instanceof Error ? err.message : String(err)
+          } (waiting ${(waitMs / 1000).toFixed(1)}s...)`
+        );
+        await sleep(waitMs);
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function downloadAndCompressCover(sourceUrl, destPath) {
   let lastErr = null;
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
     try {
-      const res = await fetch(sourceUrl, { redirect: "follow" });
+      const res = await fetch(sourceUrl, {
+        redirect: "follow",
+        signal: AbortSignal.timeout(20000),
+      });
       if (res.status === 404) {
         return { status: "missing" };
       }
@@ -272,8 +296,8 @@ async function downloadAndCompressCover(sourceUrl, destPath) {
       };
     } catch (err) {
       lastErr = err;
-      if (attempt < 3) {
-        await sleep(500 * attempt);
+      if (attempt < 5) {
+        await sleep(1500 * Math.pow(2, attempt - 1));
       }
     }
   }
@@ -466,22 +490,28 @@ async function run() {
       let publicCoverUrl = null;
       if (hasCover && supabase) {
         if (args.forceUpload || !uploadedSet.has(storagePath)) {
-          const { error: uploadErr } = await supabase.storage
-            .from(BUCKET)
-            .upload(storagePath, webpBuffer, {
-              contentType: "image/webp",
-              cacheControl: CACHE_CONTROL_SECONDS,
-              upsert: true,
+          try {
+            await withRetry(`upload ${storagePath}`, async () => {
+              const { error: uploadErr } = await supabase.storage
+                .from(BUCKET)
+                .upload(storagePath, webpBuffer, {
+                  contentType: "image/webp",
+                  cacheControl: CACHE_CONTROL_SECONDS,
+                  upsert: true,
+                });
+              if (uploadErr) {
+                throw new Error(uploadErr.message);
+              }
             });
-
-          if (uploadErr) {
-            errorCount++;
-            console.warn(
-              `  [WARN] Upload failed for ${storagePath}: ${uploadErr.message}`
-            );
-          } else {
             uploadedSet.add(storagePath);
             uploadedCount++;
+          } catch (uploadErr) {
+            errorCount++;
+            console.warn(
+              `  [WARN] Upload failed for ${storagePath}: ${
+                uploadErr instanceof Error ? uploadErr.message : String(uploadErr)
+              }`
+            );
           }
         }
 
@@ -511,15 +541,17 @@ async function run() {
           await saveJsonSet(UPLOADED_CHECKPOINT_FILE, uploadedSet);
         }
 
-        // Flush DB upserts in chunks of 100
+        // Flush DB upserts in chunks of 100 (with automatic retry on Wi-Fi hiccups)
         if (supabase && issuePayloads.length >= 100) {
           const batch = issuePayloads.splice(0, issuePayloads.length);
-          const { error: batchErr } = await supabase
-            .from("issues")
-            .upsert(batch, { onConflict: "series_id,issue_number" });
-          if (batchErr) {
-            throw new Error(`Batch upsert failed: ${batchErr.message}`);
-          }
+          await withRetry(`DB batch upsert (${batch.length} rows)`, async () => {
+            const { error: batchErr } = await supabase
+              .from("issues")
+              .upsert(batch, { onConflict: "series_id,issue_number" });
+            if (batchErr) {
+              throw new Error(batchErr.message);
+            }
+          });
         }
 
         const avgKB = okCount > 0 ? totalWebpBytes / 1024 / okCount : 0;
@@ -531,14 +563,19 @@ async function run() {
       }
     }
 
-    // Flush remaining DB upserts
+    // Flush remaining DB upserts (with automatic retry)
     if (supabase && issuePayloads.length > 0) {
-      const { error: batchErr } = await supabase
-        .from("issues")
-        .upsert(issuePayloads, { onConflict: "series_id,issue_number" });
-      if (batchErr) {
-        throw new Error(`Final batch upsert failed: ${batchErr.message}`);
-      }
+      await withRetry(
+        `DB final upsert (${issuePayloads.length} rows)`,
+        async () => {
+          const { error: batchErr } = await supabase
+            .from("issues")
+            .upsert(issuePayloads, { onConflict: "series_id,issue_number" });
+          if (batchErr) {
+            throw new Error(batchErr.message);
+          }
+        }
+      );
     }
 
     // Ensure series cover_url points to #0001 if uploaded
