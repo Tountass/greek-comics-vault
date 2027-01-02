@@ -309,18 +309,18 @@ export function IssueCollectorActions({
 
       // 1. Client-side WebP compression + SHA-256 duplicate fingerprint
       const compressed = await compressImageToWebP(file, {
-        maxWidth: 1000,
-        quality: 0.75,
+        maxWidth: 750,
+        quality: 0.65,
       });
 
       const objectPath = `${userId}/${issueId}.${compressed.extension}`;
 
-      // 2. Upload compressed image to user's own folder in Supabase Storage
+      // 2. Upload compressed image to user's own folder in Supabase Storage (1-year cache; URL uses ?v=timestamp)
       const { error: uploadError } = await supabase.storage
         .from(VERIFICATION_BUCKET)
         .upload(objectPath, compressed.blob, {
           contentType: compressed.mimeType,
-          cacheControl: "3600",
+          cacheControl: "31536000",
           upsert: true,
         });
 
